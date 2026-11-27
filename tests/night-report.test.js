@@ -118,6 +118,24 @@ test('report email escapes task and observations and uses a stable revision key'
   assert.deepEqual(JSON.parse(sent.body).to, ['a@example.com']);
 });
 
+test('report email shows grouped tasks, completion and observations as tables', async () => {
+  const { sendNightReportEmail } = require('../api/_night-report-email');
+  let message;
+  await sendNightReportEmail({ id: 'report-1', report_date: '2026-11-27', revision: 1, items: [
+    { type: 'Task', text: 'Close <doors>', checked: true, observations: 'First\nSecond' },
+    { type: 'Check', text: 'Count', checked: false, observations: '' },
+  ] }, ['a@example.com'], { env: { RESEND_API_KEY: 'key', EMAIL_FROM: 'noreply@example.com' }, fetchImpl: async (_url, options) => { message = JSON.parse(options.body); return { ok: true, json: async () => ({ id: '1' }) }; } });
+  assert.match(message.html, /<table\b/i);
+  assert.match(message.html, /<th[^>]*>Task<\/th>/i);
+  assert.match(message.html, /<th[^>]*>Done<\/th>/i);
+  assert.match(message.html, /<th[^>]*>Observations<\/th>/i);
+  assert.match(message.html, /Close &lt;doors&gt;/);
+  assert.match(message.html, /First<br\s*\/?\s*>Second/i);
+  assert.match(message.html, /<h3[^>]*>Task<\/h3>/i);
+  assert.match(message.html, /<h3[^>]*>Check<\/h3>/i);
+  assert.doesNotMatch(message.html, /<ul\b|<li\b/i);
+});
+
 test('email delivery failure is recorded without discarding the report and retry reuses its snapshot', async () => {
   const { deliverNightReport } = require('../api/_night-report-delivery');
   const records = [];

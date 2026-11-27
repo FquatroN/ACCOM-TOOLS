@@ -67,3 +67,16 @@ test('creating a report makes a POST without prompting for a date', async () => 
   assert.equal(calls.length, 1); assert.equal(calls[0].path, '/api/night-report'); assert.equal(calls[0].options.method, 'POST');
   assert.equal(calls[0].options.body, undefined);
 });
+
+test('report history opens and closes independently without changing the current draft', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.ok(html.indexOf('id="night-report-history-button"') > html.indexOf('id="night-report-new"'));
+  assert.match(html, /id="night-report-history-modal"[^>]*hidden/);
+  const source = fs.readFileSync('app-main.js', 'utf8');
+  const modal = { hidden: true };
+  const draft = { id: 'draft-1', items: [{ observations: 'keep this' }] };
+  const ctx = { document: { getElementById: () => modal }, state: { nightReportOpen: draft } };
+  vm.runInNewContext(extract(source, 'setNightReportHistoryOpen'), ctx);
+  ctx.setNightReportHistoryOpen(true); assert.equal(modal.hidden, false);
+  ctx.setNightReportHistoryOpen(false); assert.equal(modal.hidden, true); assert.equal(ctx.state.nightReportOpen, draft);
+});

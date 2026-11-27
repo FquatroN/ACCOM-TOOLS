@@ -10550,14 +10550,21 @@ function renderNightReport() {
   history.innerHTML = state.nightReportHistory.length ? `<table><thead><tr><th>Date</th><th>Submitted by</th><th>Submitted at</th></tr></thead><tbody>${state.nightReportHistory.map(row => `<tr class="clickable-row" data-night-history="${escape(row.id)}"><td>${escape(row.report_date)}</td><td>${escape(row.submitted_by_email)}</td><td>${escape(formatDateTimeShort(row.submitted_at))}</td></tr>`).join("")}</tbody></table>` : '<p>No submitted reports.</p>';
 }
 
+function setNightReportHistoryOpen(open) {
+  const modal = document.getElementById("night-report-history-modal");
+  if (modal) modal.hidden = !open;
+}
+
 function bindNightReportEvents() {
   const get = id => document.getElementById(id);
   get("night-report-new")?.addEventListener("click", () => nightReportAction("create"));
+  get("night-report-history-button")?.addEventListener("click", () => setNightReportHistoryOpen(true));
+  get("night-report-history-close")?.addEventListener("click", () => setNightReportHistoryOpen(false));
   get("night-report-save")?.addEventListener("click", () => nightReportAction("save"));
   get("night-report-submit")?.addEventListener("click", () => nightReportAction("submit"));
   get("night-report-reopen")?.addEventListener("click", () => nightReportAction("reopen"));
   get("night-report-retry")?.addEventListener("click", () => nightReportAction("retry-email"));
-  get("night-report-close")?.addEventListener("click", () => { get("night-report-modal").hidden = true; });
+  get("night-report-close")?.addEventListener("click", () => { get("night-report-modal").hidden = true; setNightReportHistoryOpen(true); });
   get("night-report-editor")?.addEventListener("input", event => {
     if (!state.nightReportOpen) return;
     if (event.target.id === "night-report-date") state.nightReportOpen.report_date = event.target.value;
@@ -10568,6 +10575,7 @@ function bindNightReportEvents() {
     const row = event.target.closest("[data-night-history]");
     const report = state.nightReportHistory.find(item => item.id === row?.dataset.nightHistory);
     if (!report) return;
+    setNightReportHistoryOpen(false);
     state.nightReportSelected = report;
     get("night-report-detail-status").textContent = `Email: ${report.delivery?.status || "unknown"}${report.delivery?.last_error ? ` — ${report.delivery.last_error}` : ""}`;
     get("night-report-retry").hidden = report.delivery?.status === "sent";
