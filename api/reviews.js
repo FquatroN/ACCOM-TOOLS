@@ -28,7 +28,29 @@ function buildFilters(query) {
 
 module.exports = async function handler(req, res) {
   try {
-    await requireFeature(req, "app", "reviews");
+    const { user } = await requireFeature(req, "app", "reviews");
+
+    if (req.method === "DELETE") {
+      const id = cleanText(req.query?.id);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        res.status(400).json({ error: "A valid review ID is required." });
+        return;
+      }
+      const assignments = await restQuery(`user_profile_assignments?select=profile_id&user_id=eq.${encodeURIComponent(user.id)}&limit=1`, { method: "GET" });
+      const profileId = cleanText(assignments?.[0]?.profile_id);
+      const profiles = profileId ? await restQuery(`app_profiles?select=id,name&id=eq.${encodeURIComponent(profileId)}&limit=1`, { method: "GET" }) : [];
+      if (cleanText(profiles?.[0]?.name).toLowerCase() !== "administrator") {
+        res.status(403).json({ error: "Only administrators can delete reviews." });
+        return;
+      }
+      const deleted = await restQuery(`reviews?id=eq.${encodeURIComponent(id)}&select=id`, { method: "DELETE", preferRepresentation: true });
+      if (!Array.isArray(deleted) || !deleted.length) {
+        res.status(404).json({ error: "Review not found." });
+        return;
+      }
+      res.status(200).json({ id: deleted[0].id });
+      return;
+    }
 
     if (req.method === "GET") {
       const filters = buildFilters(req.query);
