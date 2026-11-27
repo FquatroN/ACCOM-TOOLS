@@ -15487,9 +15487,6 @@ function guestNearbyCopyValues(record, nearbyRecord) {
 }
 
 function findNearbyGuestCopySource(rows, index) {
-  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-    if (clean(rows[cursor]?.checkOut)) return rows[cursor];
-  }
   for (let cursor = index + 1; cursor < rows.length; cursor += 1) {
     if (clean(rows[cursor]?.checkOut)) return rows[cursor];
   }
