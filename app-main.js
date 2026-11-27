@@ -10541,33 +10541,48 @@ function renderNightReport() {
   if (!editor || !history) return;
   const report = state.nightReportOpen;
   document.getElementById("night-report-new").hidden = !!report;
-  document.getElementById("night-report-save").hidden = !report;
-  document.getElementById("night-report-submit").hidden = !report;
-  editor.innerHTML = report ? `<label>Report date <input type="date" id="night-report-date" value="${escape(report.report_date)}"></label>${["Task", "Check", "Other"].map(type => {
+  document.getElementById("night-report-save").hidden = !report || !!state.nightReportHistoryOpen;
+  document.getElementById("night-report-submit").hidden = !report || !!state.nightReportHistoryOpen;
+  editor.innerHTML = report ? `<div class="grid settings-grid"><label>Report date <input type="date" id="night-report-date" value="${escape(report.report_date)}"></label><label>Name * <input type="text" id="night-report-name" value="${escape(report.reporter_name || '')}" required></label></div>${["Task", "Check", "Other"].map(type => {
     const items = report.items.map((item, index) => ({ ...item, index })).filter(item => item.type === type);
     return items.length ? `<h3>${type}</h3><div class="table-wrap"><table class="night-report-task-table"><thead><tr><th>Task</th><th>Done</th><th>Observations</th></tr></thead><tbody>${items.map(item => `<tr><td>${escape(item.text)}</td><td class="night-report-task-done"><input type="checkbox" data-night-answer="checked" data-index="${item.index}" aria-label="Completed: ${escape(item.text)}" ${item.checked ? "checked" : ""}></td><td><textarea data-night-answer="observations" data-index="${item.index}" rows="2" aria-label="Observations: ${escape(item.text)}" ${item.observationsRequired ? 'required' : ''}>${escape(item.observations)}</textarea>${item.observationsRequired ? '<small>Required</small>' : ''}</td></tr>`).join("")}</tbody></table></div>` : "";
   }).join("")}` : '<p>No open report. Select New Report to begin.</p>';
-  history.innerHTML = state.nightReportHistory.length ? `<table><thead><tr><th>Date</th><th>Submitted by</th><th>Submitted at</th></tr></thead><tbody>${state.nightReportHistory.map(row => `<tr class="clickable-row" data-night-history="${escape(row.id)}"><td>${escape(row.report_date)}</td><td>${escape(row.submitted_by_email)}</td><td>${escape(formatDateTimeShort(row.submitted_at))}</td></tr>`).join("")}</tbody></table>` : '<p>No submitted reports.</p>';
+  history.innerHTML = state.nightReportHistory.length ? `<table><thead><tr><th>Date</th><th>Name</th><th>Submitted by</th><th>Submitted at</th></tr></thead><tbody>${state.nightReportHistory.map(row => `<tr class="clickable-row" data-night-history="${escape(row.id)}"><td>${escape(row.report_date)}</td><td>${escape(row.reporter_name || '-')}</td><td>${escape(row.submitted_by_email)}</td><td>${escape(formatDateTimeShort(row.submitted_at))}</td></tr>`).join("")}</tbody></table>` : '<p>No submitted reports.</p>';
 }
 
 function setNightReportHistoryOpen(open) {
-  const modal = document.getElementById("night-report-history-modal");
-  if (modal) modal.hidden = !open;
+  state.nightReportHistoryOpen = !!open;
+  const history = document.getElementById("night-report-history-panel");
+  const editor = document.getElementById("night-report-editor-panel");
+  if (history) history.hidden = !open;
+  if (editor) editor.hidden = open;
+  const save = document.getElementById("night-report-save"), submit = document.getElementById("night-report-submit");
+  if (save) save.hidden = open || !state.nightReportOpen;
+  if (submit) submit.hidden = open || !state.nightReportOpen;
+}
+
+function nightReportDetailMarkup(report) {
+  const groups = ["Task", "Check", "Other"].map(type => {
+    const items = report.items.filter(item => item.type === type);
+    return items.length ? `<h3>${type}</h3><div class="table-wrap"><table class="night-report-task-table"><thead><tr><th>Task</th><th>Done</th><th>Observations</th></tr></thead><tbody>${items.map(item => `<tr><td>${escape(item.text)}</td><td>${item.checked ? "✓" : "✗"}</td><td>${escape(item.observations || "").replace(/\r\n|\r|\n/g, "<br>")}</td></tr>`).join("")}</tbody></table></div>` : "";
+  }).join("");
+  return `<h2>Night Report — ${escape(report.report_date)}</h2><p>Name: ${escape(report.reporter_name || "-")}</p><p>Submitted by: ${escape(report.submitted_by_email || "")}</p>${groups}`;
 }
 
 function bindNightReportEvents() {
   const get = id => document.getElementById(id);
-  get("night-report-new")?.addEventListener("click", () => nightReportAction("create"));
+  get("night-report-new")?.addEventListener("click", () => { setNightReportHistoryOpen(false); nightReportAction("create"); });
   get("night-report-history-button")?.addEventListener("click", () => setNightReportHistoryOpen(true));
   get("night-report-history-close")?.addEventListener("click", () => setNightReportHistoryOpen(false));
   get("night-report-save")?.addEventListener("click", () => nightReportAction("save"));
   get("night-report-submit")?.addEventListener("click", () => nightReportAction("submit"));
   get("night-report-reopen")?.addEventListener("click", () => nightReportAction("reopen"));
   get("night-report-retry")?.addEventListener("click", () => nightReportAction("retry-email"));
-  get("night-report-close")?.addEventListener("click", () => { get("night-report-modal").hidden = true; setNightReportHistoryOpen(true); });
+  get("night-report-close")?.addEventListener("click", () => { get("night-report-modal").hidden = true; });
   get("night-report-editor")?.addEventListener("input", event => {
     if (!state.nightReportOpen) return;
     if (event.target.id === "night-report-date") state.nightReportOpen.report_date = event.target.value;
+    if (event.target.id === "night-report-name") state.nightReportOpen.reporter_name = event.target.value;
     const field = event.target.dataset.nightAnswer, index = Number(event.target.dataset.index);
     if (field && state.nightReportOpen.items[index]) state.nightReportOpen.items[index][field] = field === "checked" ? event.target.checked : event.target.value;
   });
@@ -10575,11 +10590,10 @@ function bindNightReportEvents() {
     const row = event.target.closest("[data-night-history]");
     const report = state.nightReportHistory.find(item => item.id === row?.dataset.nightHistory);
     if (!report) return;
-    setNightReportHistoryOpen(false);
     state.nightReportSelected = report;
     get("night-report-detail-status").textContent = `Email: ${report.delivery?.status || "unknown"}${report.delivery?.last_error ? ` — ${report.delivery.last_error}` : ""}`;
     get("night-report-retry").hidden = report.delivery?.status === "sent";
-    get("night-report-detail").innerHTML = `<p><strong>${escape(report.report_date)}</strong> — ${escape(report.submitted_by_email)}</p>${["Task", "Check", "Other"].map(type => `<h3>${type}</h3>${report.items.filter(item => item.type === type).map(item => `<p>${item.checked ? "✓" : "☐"} ${escape(item.text)}<br>${escape(item.observations)}</p>`).join("")}`).join("")}`;
+    get("night-report-detail").innerHTML = nightReportDetailMarkup(report);
     get("night-report-modal").hidden = false;
   });
   get("night-settings-items")?.addEventListener("input", event => {
@@ -10624,8 +10638,8 @@ async function nightReportAction(action) {
       confirmedOldUncertain = window.confirm("This email's delivery is uncertain. Check Resend first. Has it NOT been sent? Confirming may send a duplicate.");
       if (!confirmedOldUncertain) return;
     }
-    const result = action === "create" ? await api("/api/night-report", { method: "POST" }) : await api(`/api/night-report?id=${encodeURIComponent(report.id)}`, { method: "PUT", body: { action, updatedAt: report.updated_at, reportDate: report.report_date, items: report.items, confirmedOldUncertain } });
-    if (action === "reopen") document.getElementById("night-report-modal").hidden = true;
+    const result = action === "create" ? await api("/api/night-report", { method: "POST" }) : await api(`/api/night-report?id=${encodeURIComponent(report.id)}`, { method: "PUT", body: { action, updatedAt: report.updated_at, reportDate: report.report_date, reporterName: report.reporter_name, items: report.items, confirmedOldUncertain } });
+    if (action === "reopen") { document.getElementById("night-report-modal").hidden = true; setNightReportHistoryOpen(false); }
     const refreshed = await loadNightReport();
     if (!refreshed) { status.textContent = "The report was saved, but refresh failed. Reload to see its current status."; return; }
     status.textContent = ["failed", "uncertain"].includes(result.delivery?.status) ? `Report saved, but email needs attention: ${result.delivery.error}. Open history to check or retry.` : result.delivery?.status === "unavailable" ? "Email is already being processed, was sent, or requires manual verification." : action === "submit" ? "Report submitted and email sent." : action === "retry-email" ? "Email sent." : "Report saved.";
