@@ -364,6 +364,13 @@ h3 {
   display: none;
 }
 
+.night-report-task-table { width: 100%; min-width: 520px; table-layout: fixed; }
+.night-report-task-table th:first-child { width: 45%; }
+.night-report-task-table th:nth-child(2) { width: 70px; }
+.night-report-task-table td { vertical-align: top; }
+.night-report-task-table .night-report-task-done { text-align: center; }
+.night-report-task-table textarea { width: 100%; box-sizing: border-box; }
+
 .feature-title h2 {
   margin: 0;
   font-size: 1.35rem;
