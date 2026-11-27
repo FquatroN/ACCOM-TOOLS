@@ -46,3 +46,24 @@ test('editor becomes non-interactive during report save and is restored afterwar
   ctx.setNightReportBusy(true); assert.equal(elements['night-report-editor'].inert, true); assert.equal(elements['night-report-save'].disabled, true);
   ctx.setNightReportBusy(false); assert.equal(elements['night-report-editor'].inert, false); assert.equal(elements['night-report-save'].disabled, false);
 });
+
+test('report editor groups tasks into task, done and observations columns', () => {
+  const source = fs.readFileSync('app-main.js', 'utf8');
+  const elements = Object.fromEntries(['night-report-editor', 'night-report-history', 'night-report-new', 'night-report-save', 'night-report-submit'].map(id => [id, {}]));
+  const ctx = { document: { getElementById: id => elements[id] }, state: { nightReportOpen: { report_date: '2026-11-27', items: [{ type: 'Task', text: 'Check doors', checked: false, observations: '', observationsRequired: true }] }, nightReportHistory: [] }, escape: x => String(x ?? ''), formatDateTimeShort: x => x };
+  vm.runInNewContext(extract(source, 'renderNightReport'), ctx); ctx.renderNightReport();
+  const html = elements['night-report-editor'].innerHTML;
+  assert.match(html, /<th[^>]*>Task<\/th>/); assert.match(html, /<th[^>]*>Done<\/th>/); assert.match(html, /<th[^>]*>Observations<\/th>/);
+  assert.match(html, /data-night-answer="checked"/); assert.match(html, /data-night-answer="observations"/); assert.match(html, /id="night-report-date"/);
+});
+
+test('creating a report makes a POST without prompting for a date', async () => {
+  const source = fs.readFileSync('app-main.js', 'utf8');
+  const declaration = source.match(/async function nightReportAction\(action\) \{[\s\S]*?\n\}/);
+  assert.ok(declaration);
+  const calls = [];
+  const ctx = { state: { nightReportBusy: false, nightReportOpen: null }, document: { getElementById: () => ({}) }, window: { prompt: () => { throw new Error('must not prompt'); } }, setNightReportBusy() {}, api: async (path, options) => { calls.push({ path, options }); return {}; }, loadNightReport: async () => true };
+  vm.runInNewContext(declaration[0], ctx); await ctx.nightReportAction('create');
+  assert.equal(calls.length, 1); assert.equal(calls[0].path, '/api/night-report'); assert.equal(calls[0].options.method, 'POST');
+  assert.equal(calls[0].options.body, undefined);
+});
