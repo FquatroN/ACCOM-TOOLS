@@ -1,6 +1,6 @@
 const REQUIRED_ENV_VARS = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"];
-const APP_FEATURES = ["communications", "guests", "cash", "lost-found", "reviews", "maintenance", "groups", "services", "shopping", "hours", "bakery", "laundry", "backoffice", "financial-docs", "financial-reconciliation", "import-data", "bank-accounts", "fdm-accounts", "business-intelligence", "guests-bi", "bookings-bi", "financial-bi", "sales-bi"];
-const SETTINGS_FEATURES = ["general", "communications", "guests", "financial-docs", "import-data", "financial-reconciliation", "bi-settings", "cash", "reviews", "maintenance", "groups", "services", "shopping", "hours", "bakery", "laundry", "admin-users"];
+const APP_FEATURES = ["communications", "guests", "cash", "lost-found", "reviews", "maintenance", "groups", "night-report", "services", "shopping", "hours", "bakery", "laundry", "backoffice", "financial-docs", "financial-reconciliation", "import-data", "bank-accounts", "fdm-accounts", "business-intelligence", "guests-bi", "bookings-bi", "financial-bi", "sales-bi"];
+const SETTINGS_FEATURES = ["general", "communications", "guests", "financial-docs", "import-data", "financial-reconciliation", "bi-settings", "cash", "reviews", "maintenance", "groups", "night-report", "services", "shopping", "hours", "bakery", "laundry", "admin-users"];
 const FALLBACK_PROFILE = {
   id: "",
   name: "Full access (fallback)",
@@ -500,6 +500,18 @@ async function requireFeature(req, area, feature) {
   return { user, access };
 }
 
+async function requireAssignedFeature(req, area, feature) {
+  const user = await verifyUser(req);
+  const assignments = await restQuery(`user_profile_assignments?select=profile_id&user_id=eq.${encodeURIComponent(user.id)}&limit=1`, { method: "GET" });
+  const profileId = cleanText(assignments?.[0]?.profile_id);
+  const profiles = profileId ? await restQuery(`app_profiles?select=id,name,app_features,settings_features&id=eq.${encodeURIComponent(profileId)}&limit=1`, { method: "GET" }) : [];
+  const profile = profiles?.[0] ? expandAdministratorProfile(mapProfileRow(profiles[0])) : null;
+  if (!profile || !hasFeature(profile, area, feature)) {
+    const err = new Error("You do not have permission for this feature."); err.statusCode = 403; throw err;
+  }
+  return { user, access: profile };
+}
+
 async function requireSettingsAdmin(req) {
   const user = await verifyUser(req);
   const assignments = await restQuery(`user_profile_assignments?select=profile_id&user_id=eq.${encodeURIComponent(user.id)}&limit=1`, { method: "GET" });
@@ -536,6 +548,7 @@ module.exports = {
   normalizeTime,
   parseBody,
   requireFeature,
+  requireAssignedFeature,
   requireSettingsAdmin,
   restQuery,
   sanitizeReviewInput,

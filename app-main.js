@@ -18,8 +18,8 @@ const DEFAULT_REVIEW_SOURCES = [
 
 const LOST_FOUND_STORED_OPTIONS = ["Receção", "Arrecadação 21"];
 const LOST_FOUND_NUMBER_OFFSET = 8719;
-const APP_FEATURE_OPTIONS = ["communications", "guests", "cash", "lost-found", "reviews", "maintenance", "groups", "services", "shopping", "hours", "bakery", "laundry", "backoffice", "financial-docs", "import-data", "bank-accounts", "fdm-accounts", "financial-reconciliation", "business-intelligence", "guests-bi", "bookings-bi", "financial-bi", "sales-bi"];
-const SETTINGS_FEATURE_OPTIONS = ["general", "communications", "guests", "financial-docs", "import-data", "financial-reconciliation", "bi-settings", "cash", "reviews", "maintenance", "groups", "services", "shopping", "hours", "bakery", "laundry", "admin-users"];
+const APP_FEATURE_OPTIONS = ["communications", "guests", "cash", "lost-found", "reviews", "maintenance", "groups", "night-report", "services", "shopping", "hours", "bakery", "laundry", "backoffice", "financial-docs", "import-data", "bank-accounts", "fdm-accounts", "financial-reconciliation", "business-intelligence", "guests-bi", "bookings-bi", "financial-bi", "sales-bi"];
+const SETTINGS_FEATURE_OPTIONS = ["general", "communications", "guests", "financial-docs", "import-data", "financial-reconciliation", "bi-settings", "cash", "reviews", "maintenance", "groups", "night-report", "services", "shopping", "hours", "bakery", "laundry", "admin-users"];
 const SHOPPING_CATEGORY_OPTIONS = ["Breakfast", "Cleaning", "Sales", "Activities", "Other", "Tapas", "Utensils"];
 const SHOPPING_STORED_OPTIONS = [
   "20 (10) -Frigorificos",
@@ -861,6 +861,7 @@ const PROFILE_MATRIX_ROWS = [
   { label: "App: Reviews", kind: "app", key: "reviews" },
   { label: "App: Maintenance", kind: "app", key: "maintenance" },
   { label: "App: Groups", kind: "app", key: "groups" },
+  { label: "App: Night Report", kind: "app", key: "night-report" },
   { label: "App: Services", kind: "app", key: "services" },
   { label: "App: Shopping", kind: "app", key: "shopping" },
   { label: "App: Hours Register", kind: "app", key: "hours" },
@@ -877,6 +878,7 @@ const PROFILE_MATRIX_ROWS = [
   { label: "Settings: Reviews", kind: "settings", key: "reviews" },
   { label: "Settings: Maintenance", kind: "settings", key: "maintenance" },
   { label: "Settings: Groups", kind: "settings", key: "groups" },
+  { label: "Settings: Night Report", kind: "settings", key: "night-report" },
   { label: "Settings: Services", kind: "settings", key: "services" },
   { label: "Settings: Shopping", kind: "settings", key: "shopping" },
   { label: "Settings: Hours Register", kind: "settings", key: "hours" },
@@ -1179,6 +1181,11 @@ const state = {
   hoursEditDraft: null,
   hoursEditingId: null,
   bakeryOpenOrder: null,
+  nightReportOpen: null,
+  nightReportHistory: [],
+  nightReportSettings: null,
+  nightReportSelected: null,
+  nightReportLoaded: false,
   bakeryHistory: [],
   bakeryLoaded: false,
   bakerySettings: clone(DEFAULT_BAKERY_SETTINGS),
@@ -1556,6 +1563,10 @@ const els = {
   navReviews: document.getElementById("nav-reviews"),
   navMaintenance: document.getElementById("nav-maintenance"),
   navGroups: document.getElementById("nav-groups"),
+  navNightReport: document.getElementById("nav-night-report"),
+  viewNightReport: document.getElementById("view-night-report"),
+  settingsMenuNightReport: document.getElementById("settings-menu-night-report"),
+  settingsViewNightReport: document.getElementById("settings-view-night-report"),
   navServices: document.getElementById("nav-services"),
   navShopping: document.getElementById("nav-shopping"),
   navHours: document.getElementById("nav-hours"),
@@ -2691,6 +2702,7 @@ async function init() {
   bindEvents();
   await initAuth();
   await loadAccess();
+  if (!canApp("communications") && canApp("night-report")) state.currentView = "night-report";
   if (!state.financialDocsDraft) state.financialDocsDraft = emptyFinancialDocDraft();
   if (!canApp("communications") && canApp("guests")) state.currentView = "guests";
   else if (!canApp("communications") && !canApp("guests") && canApp("cash")) state.currentView = "cash";
@@ -2706,6 +2718,7 @@ async function init() {
   else if (!canApp("communications") && !canApp("guests") && !canApp("cash") && !canApp("lost-found") && !canApp("groups") && !canApp("services") && !canApp("shopping") && !canApp("hours") && !canApp("bakery") && !canApp("laundry") && !canApp("reviews") && !canApp("maintenance") && canUseBackoffice()) state.currentView = canAppFinancialDocs() ? "financial-docs" : canAppImportData() ? "import-data" : canAppBankAccounts() ? "bank-accounts" : canAppFdmAccounts() ? "fdm-accounts" : "financial-reconciliation";
   else if (!canApp("communications") && !canApp("guests") && !canApp("cash") && !canApp("lost-found") && !canApp("groups") && !canApp("services") && !canApp("shopping") && !canApp("hours") && !canApp("bakery") && !canApp("laundry") && !canApp("reviews") && !canApp("maintenance") && !canUseBackoffice() && canUseBusinessIntelligence()) state.currentView = canUseGuestsBi() ? "guests-bi" : canUseBookingsBi() ? "bookings-bi" : canUseFinancialBi() ? "financial-bi" : "sales-bi";
   else if (!canApp("communications") && state.access.settingsFeatures.length > 0) state.currentView = "settings";
+  if (!canApp("communications") && canApp("night-report") && state.currentView === "settings") state.currentView = "night-report";
   applyInitialRouteFromUrl();
   handleFinancialDocsDriveCallbackQuery();
   if (!canAccessGeneralSettings() && canSettings("guests")) state.settingsSection = "guests";
@@ -2723,6 +2736,7 @@ async function init() {
   else if (!canAccessGeneralSettings() && !canSettings("guests") && !canSettings("financial-docs") && !canSettings("cash") && !canSettings("reviews") && !canSettings("groups") && !canSettings("services") && !canSettings("shopping") && !canSettings("hours") && !canSettings("bakery") && canSettings("laundry")) state.settingsSection = "laundry";
   else if (!canAccessGeneralSettings() && !canSettings("guests") && !canSettings("financial-docs") && !canSettings("cash") && !canSettings("reviews") && !canSettings("groups") && !canSettings("services") && !canSettings("shopping") && !canSettings("hours") && !canSettings("bakery") && !canSettings("laundry") && canSettings("maintenance")) state.settingsSection = "maintenance";
   else if (!canAccessGeneralSettings() && !canSettings("guests") && !canSettings("financial-docs") && !canSettings("cash") && canSettings("admin-users")) state.settingsSection = "admin-users";
+  if (!canAccessGeneralSettings() && state.settingsSection === "general" && canSettings("night-report")) state.settingsSection = "night-report";
   renderLayout();
   renderSettingsSection();
   renderCategoryFilterOptions();
@@ -2738,6 +2752,8 @@ async function init() {
   if (canApp("shopping")) loadShoppingData({ silent: true }).then(() => renderLayout()).catch(() => {});
   if (canApp("hours")) loadHoursData({ silent: true }).catch(() => {});
   if (canApp("bakery")) loadBakeryData({ silent: true }).then(() => renderLayout()).catch(() => {});
+  if (canApp("night-report")) loadNightReport().catch(() => {});
+  window.setInterval(() => { if (canApp("night-report")) loadNightReport({ preserveDraft: true }).catch(() => {}); }, 60000);
   if (canApp("laundry")) loadLaundryRecords({ silent: true }).then(() => renderLayout()).catch(() => {});
   startAutoRefresh();
 }
@@ -2806,6 +2822,8 @@ function bindEvents() {
   els.navReviews.addEventListener("click", () => setView("reviews"));
   els.navMaintenance?.addEventListener("click", () => setView("maintenance"));
   els.navGroups.addEventListener("click", () => setView("groups"));
+  els.navNightReport?.addEventListener("click", () => setView("night-report"));
+  bindNightReportEvents();
   els.navServices.addEventListener("click", () => setView("services"));
   els.navShopping.addEventListener("click", () => setView("shopping"));
   els.navHours.addEventListener("click", () => setView("hours"));
@@ -2846,6 +2864,7 @@ function bindEvents() {
   els.settingsMenuReviews.addEventListener("click", () => setSettingsSection("reviews"));
   els.settingsMenuMaintenance?.addEventListener("click", () => setSettingsSection("maintenance"));
   els.settingsMenuGroups.addEventListener("click", () => setSettingsSection("groups"));
+  els.settingsMenuNightReport?.addEventListener("click", () => setSettingsSection("night-report"));
   els.settingsMenuServices.addEventListener("click", () => setSettingsSection("services"));
   els.settingsMenuShopping.addEventListener("click", () => setSettingsSection("shopping"));
   els.settingsMenuHours?.addEventListener("click", () => setSettingsSection("hours"));
@@ -3796,6 +3815,7 @@ async function setView(view, options = {}) {
   if (view === "reviews" && !canApp("reviews")) return showToast("No reviews access.", "error");
   if (view === "maintenance" && !canApp("maintenance")) return showToast("No maintenance access.", "error");
   if (view === "groups" && !canApp("groups")) return showToast("No groups access.", "error");
+  if (view === "night-report" && !canApp("night-report")) return showToast("No Night Report access.", "error");
   if (view === "services" && !canApp("services")) return showToast("No services access.", "error");
   if (view === "cash" && !canApp("cash")) return showToast("No cash control access.", "error");
   if (view === "shopping" && !canApp("shopping")) return showToast("No shopping access.", "error");
@@ -3823,6 +3843,7 @@ async function setView(view, options = {}) {
     else if (canSettings("reviews")) state.settingsSection = "reviews";
     else if (canSettings("maintenance")) state.settingsSection = "maintenance";
     else if (canSettings("groups")) state.settingsSection = "groups";
+    else if (canSettings("night-report")) state.settingsSection = "night-report";
     else if (canSettings("services")) state.settingsSection = "services";
     else if (canSettings("shopping")) state.settingsSection = "shopping";
     else if (canSettings("hours")) state.settingsSection = "hours";
@@ -3893,6 +3914,7 @@ async function setView(view, options = {}) {
 }
 
 async function ensureCurrentViewData() {
+  if (state.currentView === "night-report") { await loadNightReport({ preserveDraft: true }); renderNightReport(); return; }
   if (state.currentView === "communications") {
     await ensureCommunicationsData();
     renderSettingsSection();
@@ -4378,6 +4400,7 @@ async function ensureMaintenanceData() {
 }
 
 async function ensureSettingsSectionData() {
+  if (state.settingsSection === "night-report") { await loadNightReportSettings(); return; }
   if (state.settingsSection === "general") {
     await ensureCommunicationsData();
     return;
@@ -4519,6 +4542,7 @@ function renderLayout() {
   els.navReviews.classList.toggle("active", reviews);
   els.navMaintenance?.classList.toggle("active", maintenance);
   els.navGroups.classList.toggle("active", groups);
+  els.navNightReport?.classList.toggle("active", state.currentView === "night-report");
   els.navServices.classList.toggle("active", services);
   els.navShopping.classList.toggle("active", shopping);
   els.navHours.classList.toggle("active", hours);
@@ -4540,6 +4564,7 @@ function renderLayout() {
   els.navReviews.hidden = !canReviews;
   if (els.navMaintenance) els.navMaintenance.hidden = !canMaintenance;
   els.navGroups.hidden = !canGroups;
+  if (els.navNightReport) { els.navNightReport.hidden = !canApp("night-report"); els.navNightReport.classList.toggle("has-alert", shouldShowNightReportAlert()); }
   els.navServices.hidden = !canServices;
   els.navShopping.hidden = !canShopping;
   els.navHours.hidden = !canHours;
@@ -4585,6 +4610,7 @@ function renderLayout() {
   els.viewReviews.hidden = !reviews;
   if (els.viewMaintenance) els.viewMaintenance.hidden = !maintenance;
   els.viewGroups.hidden = !groups;
+  if (els.viewNightReport) els.viewNightReport.hidden = state.currentView !== "night-report";
   els.viewServices.hidden = !services;
   els.viewShopping.hidden = !shopping;
   els.viewHours.hidden = !hours;
@@ -4602,6 +4628,7 @@ function renderLayout() {
   els.settingsMenuReviews.hidden = !canSettings("reviews");
   if (els.settingsMenuMaintenance) els.settingsMenuMaintenance.hidden = !canSettings("maintenance");
   els.settingsMenuGroups.hidden = !canSettings("groups");
+  if (els.settingsMenuNightReport) els.settingsMenuNightReport.hidden = !canSettings("night-report");
   els.settingsMenuServices.hidden = !canSettings("services");
   els.settingsMenuShopping.hidden = !canSettings("shopping");
   els.settingsMenuHours.hidden = !canSettings("hours");
@@ -4619,6 +4646,7 @@ function renderLayout() {
   els.settingsMenuReviews.classList.toggle("active", state.settingsSection === "reviews");
   els.settingsMenuMaintenance?.classList.toggle("active", state.settingsSection === "maintenance");
   els.settingsMenuGroups.classList.toggle("active", state.settingsSection === "groups");
+  els.settingsMenuNightReport?.classList.toggle("active", state.settingsSection === "night-report");
   els.settingsMenuServices.classList.toggle("active", state.settingsSection === "services");
   els.settingsMenuShopping.classList.toggle("active", state.settingsSection === "shopping");
   els.settingsMenuHours.classList.toggle("active", state.settingsSection === "hours");
@@ -4630,6 +4658,10 @@ function renderLayout() {
 }
 
 async function setSettingsSection(section) {
+  if (section === "night-report") {
+    if (!canSettings("night-report")) return;
+    state.settingsSection = section; renderLayout(); renderSettingsSection(); await loadNightReportSettings(); return;
+  }
   if (section === "general" && !canAccessGeneralSettings()) return;
   if (section === "guests" && !canSettings("guests")) return;
   if (section === "financial-docs" && !canSettings("financial-docs")) return;
@@ -4714,6 +4746,7 @@ async function ensureAdminUsersData() {
 }
 
 function renderSettingsSection() {
+  if (els.settingsViewNightReport) els.settingsViewNightReport.hidden = state.settingsSection !== "night-report" || !canSettings("night-report");
   const isGeneral = state.settingsSection === "general" && canAccessGeneralSettings();
   const isGuests = state.settingsSection === "guests" && canSettings("guests");
   const isFinancialDocs = state.settingsSection === "financial-docs" && canSettings("financial-docs");
@@ -5046,6 +5079,7 @@ function collectProfilePayload(id) {
   if (els.profilesBody.querySelector(`[data-profile-app-reviews="${id}"]`)?.checked) appFeatures.push("reviews");
   if (els.profilesBody.querySelector(`[data-profile-app-maintenance="${id}"]`)?.checked) appFeatures.push("maintenance");
   if (els.profilesBody.querySelector(`[data-profile-app-groups="${id}"]`)?.checked) appFeatures.push("groups");
+  if (els.profilesBody.querySelector(`[data-profile-app-night-report="${id}"]`)?.checked) appFeatures.push("night-report");
   if (els.profilesBody.querySelector(`[data-profile-app-services="${id}"]`)?.checked) appFeatures.push("services");
   if (els.profilesBody.querySelector(`[data-profile-app-shopping="${id}"]`)?.checked) appFeatures.push("shopping");
   if (els.profilesBody.querySelector(`[data-profile-app-hours="${id}"]`)?.checked) appFeatures.push("hours");
@@ -5062,6 +5096,7 @@ function collectProfilePayload(id) {
   if (els.profilesBody.querySelector(`[data-profile-settings-reviews="${id}"]`)?.checked) settingsFeatures.push("reviews");
   if (els.profilesBody.querySelector(`[data-profile-settings-maintenance="${id}"]`)?.checked) settingsFeatures.push("maintenance");
   if (els.profilesBody.querySelector(`[data-profile-settings-groups="${id}"]`)?.checked) settingsFeatures.push("groups");
+  if (els.profilesBody.querySelector(`[data-profile-settings-night-report="${id}"]`)?.checked) settingsFeatures.push("night-report");
   if (els.profilesBody.querySelector(`[data-profile-settings-services="${id}"]`)?.checked) settingsFeatures.push("services");
   if (els.profilesBody.querySelector(`[data-profile-settings-shopping="${id}"]`)?.checked) settingsFeatures.push("shopping");
   if (els.profilesBody.querySelector(`[data-profile-settings-hours="${id}"]`)?.checked) settingsFeatures.push("hours");
@@ -10458,6 +10493,139 @@ function shouldShowBakeryAlert() {
   const todayIso = lisbonTodayIsoClient();
   if (!isWorkingDayLisbonClient(todayIso)) return false;
   return !state.bakeryHistory.some((order) => clean(order.submittedAt).slice(0, 10) === todayIso);
+}
+
+function shouldShowNightReportAlert() {
+  if (!canApp("night-report")) return false;
+  return !(state.nightReportHistory || []).some(row => row.status === "submitted" && row.report_date === lisbonTodayIsoClient());
+}
+
+function orderNightReportItems(items) {
+  return ["Task", "Check", "Other"].flatMap(type => items.filter(item => item.type === type));
+}
+
+async function loadNightReport({ preserveDraft = false } = {}) {
+  if (!canApp("night-report")) return;
+  try {
+    const result = await api("/api/night-report");
+    if (!preserveDraft || !state.nightReportOpen) state.nightReportOpen = result.openReport;
+    state.nightReportHistory = result.history || [];
+    state.nightReportLoaded = true;
+    renderLayout();
+    if (!preserveDraft && state.currentView === "night-report") renderNightReport();
+    return true;
+  } catch (error) { const status = document.getElementById("night-report-status"); if (status) status.textContent = `Could not load reports: ${error.message}`; return false; }
+}
+
+async function loadNightReportSettings() {
+  try {
+    const result = await api("/api/night-report-settings");
+    state.nightReportSettings = { ...result.settings, items: orderNightReportItems(result.settings.items) };
+    document.getElementById("night-settings-recipients").value = result.settings.recipients.join("\n");
+    renderNightReportSettings();
+  } catch (error) { document.getElementById("night-settings-status").textContent = error.message; }
+}
+
+function renderNightReportSettings() {
+  const target = document.getElementById("night-settings-items");
+  if (!target || !state.nightReportSettings) return;
+  target.innerHTML = state.nightReportSettings.items.map((item, i) => `<div class="grid settings-grid" data-night-setting="${i}">
+    <label>Type<select data-night-field="type">${["Task", "Check", "Other"].map(type => `<option value="${type}" ${item.type === type ? "selected" : ""}>${type}</option>`).join("")}</select></label>
+    <label>Task<input data-night-field="text" value="${escape(item.text)}"></label>
+    <label><input type="checkbox" data-night-field="observationsRequired" ${item.observationsRequired ? "checked" : ""}> Observations required</label>
+    <div class="actions"><button type="button" class="ghost" data-night-move="up">↑</button><button type="button" class="ghost" data-night-move="down">↓</button><button type="button" class="danger" data-night-move="remove">Remove</button></div></div>`).join("");
+}
+
+function renderNightReport() {
+  const editor = document.getElementById("night-report-editor"), history = document.getElementById("night-report-history");
+  if (!editor || !history) return;
+  const report = state.nightReportOpen;
+  document.getElementById("night-report-new").hidden = !!report;
+  document.getElementById("night-report-save").hidden = !report;
+  document.getElementById("night-report-submit").hidden = !report;
+  editor.innerHTML = report ? `<label>Report date <input type="date" id="night-report-date" value="${escape(report.report_date)}"></label>${["Task", "Check", "Other"].map(type => {
+    const items = report.items.map((item, index) => ({ ...item, index })).filter(item => item.type === type);
+    return items.length ? `<h3>${type}</h3>${items.map(item => `<div class="settings-block"><label><input type="checkbox" data-night-answer="checked" data-index="${item.index}" ${item.checked ? "checked" : ""}> ${escape(item.text)}</label><label>Observations${item.observationsRequired ? " *" : ""}<textarea data-night-answer="observations" data-index="${item.index}" rows="2">${escape(item.observations)}</textarea></label></div>`).join("")}` : "";
+  }).join("")}` : '<p>No open report. Select New Report to begin.</p>';
+  history.innerHTML = state.nightReportHistory.length ? `<table><thead><tr><th>Date</th><th>Submitted by</th><th>Submitted at</th></tr></thead><tbody>${state.nightReportHistory.map(row => `<tr class="clickable-row" data-night-history="${escape(row.id)}"><td>${escape(row.report_date)}</td><td>${escape(row.submitted_by_email)}</td><td>${escape(formatDateTimeShort(row.submitted_at))}</td></tr>`).join("")}</tbody></table>` : '<p>No submitted reports.</p>';
+}
+
+function bindNightReportEvents() {
+  const get = id => document.getElementById(id);
+  get("night-report-new")?.addEventListener("click", () => nightReportAction("create"));
+  get("night-report-save")?.addEventListener("click", () => nightReportAction("save"));
+  get("night-report-submit")?.addEventListener("click", () => nightReportAction("submit"));
+  get("night-report-reopen")?.addEventListener("click", () => nightReportAction("reopen"));
+  get("night-report-retry")?.addEventListener("click", () => nightReportAction("retry-email"));
+  get("night-report-close")?.addEventListener("click", () => { get("night-report-modal").hidden = true; });
+  get("night-report-editor")?.addEventListener("input", event => {
+    if (!state.nightReportOpen) return;
+    if (event.target.id === "night-report-date") state.nightReportOpen.report_date = event.target.value;
+    const field = event.target.dataset.nightAnswer, index = Number(event.target.dataset.index);
+    if (field && state.nightReportOpen.items[index]) state.nightReportOpen.items[index][field] = field === "checked" ? event.target.checked : event.target.value;
+  });
+  get("night-report-history")?.addEventListener("click", event => {
+    const row = event.target.closest("[data-night-history]");
+    const report = state.nightReportHistory.find(item => item.id === row?.dataset.nightHistory);
+    if (!report) return;
+    state.nightReportSelected = report;
+    get("night-report-detail-status").textContent = `Email: ${report.delivery?.status || "unknown"}${report.delivery?.last_error ? ` — ${report.delivery.last_error}` : ""}`;
+    get("night-report-retry").hidden = report.delivery?.status === "sent";
+    get("night-report-detail").innerHTML = `<p><strong>${escape(report.report_date)}</strong> — ${escape(report.submitted_by_email)}</p>${["Task", "Check", "Other"].map(type => `<h3>${type}</h3>${report.items.filter(item => item.type === type).map(item => `<p>${item.checked ? "✓" : "☐"} ${escape(item.text)}<br>${escape(item.observations)}</p>`).join("")}`).join("")}`;
+    get("night-report-modal").hidden = false;
+  });
+  get("night-settings-items")?.addEventListener("input", event => {
+    const row = event.target.closest("[data-night-setting]"), field = event.target.dataset.nightField;
+    if (row && field) {
+      state.nightReportSettings.items[Number(row.dataset.nightSetting)][field] = field === "observationsRequired" ? event.target.checked : event.target.value;
+      if (field === "type") { state.nightReportSettings.items = orderNightReportItems(state.nightReportSettings.items); renderNightReportSettings(); }
+    }
+  });
+  get("night-settings-items")?.addEventListener("click", event => {
+    const action = event.target.dataset.nightMove, row = event.target.closest("[data-night-setting]");
+    if (!action || !row) return;
+    const items = state.nightReportSettings.items, index = Number(row.dataset.nightSetting);
+    if (action === "remove") items.splice(index, 1);
+    else { const next = index + (action === "up" ? -1 : 1); if (next >= 0 && next < items.length && items[next].type === items[index].type) [items[index], items[next]] = [items[next], items[index]]; }
+    renderNightReportSettings();
+  });
+  get("night-settings-add")?.addEventListener("click", () => { state.nightReportSettings.items.push({ id: crypto.randomUUID(), type: "Task", text: "", observationsRequired: false }); state.nightReportSettings.items = orderNightReportItems(state.nightReportSettings.items); renderNightReportSettings(); });
+  get("night-settings-save")?.addEventListener("click", async () => {
+    try {
+      const settings = { ...state.nightReportSettings, recipients: get("night-settings-recipients").value.split(/[\n,;]/).map(value => value.trim()).filter(Boolean) };
+      const result = await api("/api/night-report-settings", { method: "PUT", body: { settings } }); state.nightReportSettings = result.settings; renderNightReportSettings(); get("night-settings-status").textContent = "Settings saved.";
+    } catch (error) { get("night-settings-status").textContent = `Save failed: ${error.message}`; }
+  });
+}
+
+function setNightReportBusy(busy) {
+  state.nightReportBusy = busy;
+  const editor = document.getElementById("night-report-editor");
+  if (editor) editor.inert = busy;
+  ["night-report-new", "night-report-save", "night-report-submit", "night-report-reopen", "night-report-retry"].forEach(id => { const button = document.getElementById(id); if (button) button.disabled = busy; });
+}
+
+async function nightReportAction(action) {
+  if (state.nightReportBusy) return;
+  const status = document.getElementById("night-report-status");
+  const report = action === "reopen" || action === "retry-email" ? state.nightReportSelected : state.nightReportOpen;
+  try {
+    let reportDate;
+    if (action === "create") { reportDate = window.prompt("Report date (YYYY-MM-DD):", lisbonTodayIsoClient()); if (reportDate === null) return; }
+    setNightReportBusy(true);
+    let confirmedOldUncertain = false;
+    if (action === "retry-email" && report.delivery?.status === "sending") {
+      confirmedOldUncertain = window.confirm("This email's delivery is uncertain. Check Resend first. Has it NOT been sent? Confirming may send a duplicate.");
+      if (!confirmedOldUncertain) return;
+    }
+    const result = action === "create" ? await api("/api/night-report", { method: "POST", body: { reportDate } }) : await api(`/api/night-report?id=${encodeURIComponent(report.id)}`, { method: "PUT", body: { action, updatedAt: report.updated_at, reportDate: report.report_date, items: report.items, confirmedOldUncertain } });
+    if (action === "reopen") document.getElementById("night-report-modal").hidden = true;
+    const refreshed = await loadNightReport();
+    if (!refreshed) { status.textContent = "The report was saved, but refresh failed. Reload to see its current status."; return; }
+    status.textContent = ["failed", "uncertain"].includes(result.delivery?.status) ? `Report saved, but email needs attention: ${result.delivery.error}. Open history to check or retry.` : result.delivery?.status === "unavailable" ? "Email is already being processed, was sent, or requires manual verification." : action === "submit" ? "Report submitted and email sent." : action === "retry-email" ? "Email sent." : "Report saved.";
+    if (action === "retry-email") document.getElementById("night-report-detail-status").textContent = status.textContent;
+  } catch (error) { status.textContent = `Could not ${action} report: ${error.message}`; if (action === "reopen" || action === "retry-email") document.getElementById("night-report-detail-status").textContent = status.textContent; }
+  finally { setNightReportBusy(false); }
 }
 
 function shouldShowLaundryAlert() {
@@ -19922,6 +20090,7 @@ function preferredMainAppView() {
     "cash",
     "lost-found",
     "groups",
+    "night-report",
     "services",
     "shopping",
     "hours",
@@ -29068,6 +29237,7 @@ function handleFinancialDocsDriveCallbackQuery() {
 }
 
 function render() {
+  if (state.currentView === "night-report") { renderNightReport(); return; }
   if (state.currentView === "financial-docs") {
     renderFinancialDocs();
     return;

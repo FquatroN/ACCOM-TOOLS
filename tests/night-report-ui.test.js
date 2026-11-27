@@ -1,0 +1,48 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+function extract(source, name) {
+  const match = source.match(new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`));
+  assert.ok(match, `${name} is present`); return match[0];
+}
+test('daily alert follows submitted report date including reopen and day changes', () => {
+  const source = fs.readFileSync('app-main.js', 'utf8');
+  const ctx = { state: { nightReportHistory: [] }, canApp: () => true, lisbonTodayIsoClient: () => '2026-11-27' };
+  vm.runInNewContext(extract(source, 'shouldShowNightReportAlert'), ctx);
+  assert.equal(ctx.shouldShowNightReportAlert(), true);
+  ctx.state.nightReportHistory = [{ status: 'submitted', report_date: '2026-11-26' }]; assert.equal(ctx.shouldShowNightReportAlert(), true);
+  ctx.state.nightReportHistory.push({ status: 'submitted', report_date: '2026-11-27' }); assert.equal(ctx.shouldShowNightReportAlert(), false);
+  ctx.state.nightReportHistory[1].status = 'open'; assert.equal(ctx.shouldShowNightReportAlert(), true);
+});
+test('navigation places Night Report between Groups and Reviews', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.ok(html.indexOf('id="nav-groups"') < html.indexOf('id="nav-night-report"'));
+  assert.ok(html.indexOf('id="nav-night-report"') < html.indexOf('id="nav-reviews"'));
+});
+
+test('settings order groups tasks while preserving each group order', () => {
+  const source = fs.readFileSync('app-main.js', 'utf8');
+  const ctx = {};
+  vm.runInNewContext(extract(source, 'orderNightReportItems'), ctx);
+  const items = [{ id: 'c', type: 'Check' }, { id: 'a', type: 'Task' }, { id: 'o', type: 'Other' }, { id: 'b', type: 'Task' }];
+  assert.deepEqual(Array.from(ctx.orderNightReportItems(items), x => x.id), ['a', 'b', 'c', 'o']);
+});
+
+test('profile editor saves both Night Report permissions', () => {
+  const source = fs.readFileSync('app-main.js', 'utf8');
+  const ctx = { els: { profilesBody: { querySelector: selector => selector.includes('data-profile-name') ? { value: 'Staff' } : { checked: selector.includes('data-profile-app-night-report=') || selector.includes('data-profile-settings-night-report=') } } }, clean: x => String(x || '').trim() };
+  vm.runInNewContext(extract(source, 'collectProfilePayload'), ctx);
+  const payload = ctx.collectProfilePayload('p1');
+  assert.ok(payload.appFeatures.includes('night-report')); assert.ok(payload.settingsFeatures.includes('night-report'));
+});
+
+test('editor becomes non-interactive during report save and is restored afterwards', () => {
+  const source = fs.readFileSync('app-main.js', 'utf8');
+  const elements = Object.fromEntries(['night-report-editor', 'night-report-new', 'night-report-save', 'night-report-submit', 'night-report-reopen', 'night-report-retry'].map(id => [id, {}]));
+  const ctx = { document: { getElementById: id => elements[id] }, state: {} };
+  vm.runInNewContext(extract(source, 'setNightReportBusy'), ctx);
+  ctx.setNightReportBusy(true); assert.equal(elements['night-report-editor'].inert, true); assert.equal(elements['night-report-save'].disabled, true);
+  ctx.setNightReportBusy(false); assert.equal(elements['night-report-editor'].inert, false); assert.equal(elements['night-report-save'].disabled, false);
+});
