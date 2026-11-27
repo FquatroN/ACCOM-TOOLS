@@ -3,7 +3,7 @@ const { lisbonDate, validateReportDate, mergeNightReportAnswers } = require('./_
 const { loadNightReportSettings } = require('./night-report-settings');
 const { deliverNightReport } = require('./_night-report-delivery');
 
-const SELECT = 'id,report_date,status,items,revision,submitted_by_user_id,submitted_by_email,submitted_at,created_at,updated_at';
+const SELECT = 'id,report_date,reporter_name,status,items,revision,submitted_by_user_id,submitted_by_email,submitted_at,created_at,updated_at';
 function invalid(message, status = 400) { const error = new Error(message); error.statusCode = status; return error; }
 
 module.exports = async function handler(req, res) {
@@ -43,11 +43,12 @@ module.exports = async function handler(req, res) {
         patch = { status: 'open', updated_at: now };
       } else {
         if (existing.status !== 'open' || !['save', 'submit'].includes(action)) throw invalid('This report cannot be updated.', 409);
-        patch = { report_date: validateReportDate(body.reportDate), items: mergeNightReportAnswers(existing.items, body.items, action === 'submit'), updated_at: now };
+        patch = { report_date: validateReportDate(body.reportDate), reporter_name: cleanText(body.reporterName), items: mergeNightReportAnswers(existing.items, body.items, action === 'submit'), updated_at: now };
         if (action === 'submit') {
+          if (!patch.reporter_name) throw invalid('Name is required before submitting.');
           const settings = await loadNightReportSettings();
           if (!settings.recipients.length) throw invalid('Configure at least one recipient before submitting.');
-          const report = await restQuery('rpc/submit_night_report', { method: 'POST', body: { p_id: id, p_updated_at: existing.updated_at, p_report_date: patch.report_date, p_items: patch.items, p_user_id: user.id, p_email: cleanText(user.email).toLowerCase(), p_recipients: settings.recipients } });
+          const report = await restQuery('rpc/submit_night_report', { method: 'POST', body: { p_id: id, p_updated_at: existing.updated_at, p_report_date: patch.report_date, p_items: patch.items, p_user_id: user.id, p_email: cleanText(user.email).toLowerCase(), p_recipients: settings.recipients, p_reporter_name: patch.reporter_name } });
           if (!report) throw invalid('The report changed. Refresh and try again.', 409);
           const delivery = await deliverNightReport(id, report.revision);
           return res.status(200).json({ report, delivery });

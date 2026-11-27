@@ -108,12 +108,13 @@ test('report creation requires the Night Report app permission and snapshots con
 test('report email escapes task and observations and uses a stable revision key', async () => {
   const { sendNightReportEmail } = require('../api/_night-report-email');
   let sent;
-  await sendNightReportEmail({ id: 'report-1', report_date: '2026-11-27', revision: 2, items: [{ type: 'Task', text: '<script>', checked: true, observations: '<hello>' }] }, ['a@example.com'], {
+  await sendNightReportEmail({ id: 'report-1', report_date: '2026-11-27', revision: 2, reporter_name: 'Maria <M>', items: [{ type: 'Task', text: '<script>', checked: true, observations: '<hello>' }] }, ['a@example.com'], {
     env: { RESEND_API_KEY: 'key', EMAIL_FROM: 'noreply@example.com' },
     fetchImpl: async (_url, options) => { sent = options; return { ok: true, json: async () => ({ id: 'sent-1' }) }; },
   });
   assert.equal(sent.headers['Idempotency-Key'], 'night-report/report-1/2');
   assert.ok(JSON.parse(sent.body).html.includes('&lt;script&gt;'));
+  assert.ok(JSON.parse(sent.body).html.includes('Maria &lt;M&gt;'));
   assert.ok(!JSON.parse(sent.body).html.includes('<script>'));
   assert.deepEqual(JSON.parse(sent.body).to, ['a@example.com']);
 });
@@ -167,15 +168,21 @@ test('submission persists the report and delivery atomically before attempting e
   const id = '00000000-0000-4000-8000-000000000001';
   const item = { id: 'a', type: 'Task', text: 'A', observationsRequired: false, checked: false, observations: '' };
   const calls = [];
+  let submitted;
   function mock(path, exports) { require.cache[path] = { id: path, filename: path, loaded: true, exports }; }
   mock(supa, { cleanText: x => String(x ?? '').trim(), requireAssignedFeature: async () => ({ user: { id, email: 'a@example.com' } }), parseBody: async req => req.body,
-    restQuery: async (path, options) => { calls.push(path); if (path.startsWith('night_reports?')) return [{ id, status: 'open', updated_at: 'version', revision: 0, items: [item] }]; if (path === 'rpc/submit_night_report') return { id, revision: 1, status: 'submitted' }; throw new Error(path); },
+    restQuery: async (path, options) => { calls.push(path); if (path.startsWith('night_reports?')) return [{ id, status: 'open', updated_at: 'version', revision: 0, items: [item] }]; if (path === 'rpc/submit_night_report') { submitted = options.body; return { id, revision: 1, status: 'submitted' }; } throw new Error(path); },
     sendError: (res, e) => res.status(e.statusCode || 500).json({ error: e.message }) });
   mock(settingsPath, { loadNightReportSettings: async () => ({ recipients: ['a@example.com'] }) });
   mock(deliveryPath, { deliverNightReport: async () => { calls.push('deliver'); return { status: 'sent' }; } });
   delete require.cache[handlerPath];
   const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
-  try { await require(handlerPath)({ method: 'PUT', query: { id }, body: { action: 'submit', updatedAt: 'version', reportDate: '2026-11-27', items: [{ id: 'a', checked: true }] } }, res); assert.equal(res.code, 200); assert.equal(res.body.delivery.status, 'sent'); assert.ok(calls.indexOf('rpc/submit_night_report') < calls.indexOf('deliver')); }
+  try {
+    await require(handlerPath)({ method: 'PUT', query: { id }, body: { action: 'submit', updatedAt: 'version', reportDate: '2026-11-27', items: [{ id: 'a', checked: true }] } }, res);
+    assert.equal(res.code, 400); assert.equal(calls.includes('rpc/submit_night_report'), false);
+    await require(handlerPath)({ method: 'PUT', query: { id }, body: { action: 'submit', updatedAt: 'version', reportDate: '2026-11-27', reporterName: 'Maria', items: [{ id: 'a', checked: true }] } }, res);
+    assert.equal(res.code, 200); assert.equal(res.body.delivery.status, 'sent'); assert.equal(submitted.p_reporter_name, 'Maria'); assert.ok(calls.indexOf('rpc/submit_night_report') < calls.indexOf('deliver'));
+  }
   finally { delete require.cache[handlerPath]; [supa, settingsPath, deliveryPath].forEach((p, i) => { if (originals[i]) require.cache[p] = originals[i]; else delete require.cache[p]; }); }
 });
 

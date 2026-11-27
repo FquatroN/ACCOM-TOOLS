@@ -68,15 +68,32 @@ test('creating a report makes a POST without prompting for a date', async () => 
   assert.equal(calls[0].options.body, undefined);
 });
 
-test('report history opens and closes independently without changing the current draft', () => {
+test('report history opens on the main screen without changing the current draft', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.indexOf('id="night-report-history-button"') > html.indexOf('id="night-report-new"'));
-  assert.match(html, /id="night-report-history-modal"[^>]*hidden/);
+  assert.match(html, /id="night-report-history-panel"[^>]*hidden/);
+  assert.doesNotMatch(html, /id="night-report-history-modal"/);
   const source = fs.readFileSync('app-main.js', 'utf8');
-  const modal = { hidden: true };
+  const elements = { 'night-report-history-panel': { hidden: true }, 'night-report-editor-panel': { hidden: false } };
   const draft = { id: 'draft-1', items: [{ observations: 'keep this' }] };
-  const ctx = { document: { getElementById: () => modal }, state: { nightReportOpen: draft } };
+  const ctx = { document: { getElementById: id => elements[id] }, state: { nightReportOpen: draft } };
   vm.runInNewContext(extract(source, 'setNightReportHistoryOpen'), ctx);
-  ctx.setNightReportHistoryOpen(true); assert.equal(modal.hidden, false);
-  ctx.setNightReportHistoryOpen(false); assert.equal(modal.hidden, true); assert.equal(ctx.state.nightReportOpen, draft);
+  ctx.setNightReportHistoryOpen(true); assert.equal(elements['night-report-history-panel'].hidden, false); assert.equal(elements['night-report-editor-panel'].hidden, true);
+  ctx.setNightReportHistoryOpen(false); assert.equal(elements['night-report-history-panel'].hidden, true); assert.equal(ctx.state.nightReportOpen, draft);
+});
+
+test('report editor offers a name next to its date', () => {
+  const source = fs.readFileSync('app-main.js', 'utf8');
+  const elements = Object.fromEntries(['night-report-editor', 'night-report-history', 'night-report-new', 'night-report-save', 'night-report-submit'].map(id => [id, {}]));
+  const ctx = { document: { getElementById: id => elements[id] }, state: { nightReportOpen: { report_date: '2026-11-27', reporter_name: 'Maria', items: [] }, nightReportHistory: [] }, escape: x => String(x ?? ''), formatDateTimeShort: x => x };
+  vm.runInNewContext(extract(source, 'renderNightReport'), ctx); ctx.renderNightReport();
+  assert.match(elements['night-report-editor'].innerHTML, /id="night-report-name"[^>]*value="Maria"/);
+});
+
+test('report detail shows grouped task tables with name, completion and observations', () => {
+  const source = fs.readFileSync('app-main.js', 'utf8');
+  const ctx = { escape: x => String(x ?? '').replaceAll('<', '&lt;') };
+  vm.runInNewContext(extract(source, 'nightReportDetailMarkup'), ctx);
+  const html = ctx.nightReportDetailMarkup({ report_date: '2026-11-27', reporter_name: 'Maria', items: [{ type: 'Task', text: 'Doors', checked: true, observations: 'Done' }] });
+  assert.match(html, /Maria/); assert.match(html, /<table/); assert.match(html, /<th[^>]*>Task<\/th>/); assert.match(html, /<th[^>]*>Done<\/th>/); assert.match(html, /<th[^>]*>Observations<\/th>/); assert.match(html, /Doors/); assert.match(html, /Done/);
 });
