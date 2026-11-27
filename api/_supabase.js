@@ -501,7 +501,16 @@ async function requireFeature(req, area, feature) {
 }
 
 async function requireSettingsAdmin(req) {
-  return requireFeature(req, "settings", "admin-users");
+  const user = await verifyUser(req);
+  const assignments = await restQuery(`user_profile_assignments?select=profile_id&user_id=eq.${encodeURIComponent(user.id)}&limit=1`, { method: "GET" });
+  const profileId = cleanText(assignments?.[0]?.profile_id);
+  const profiles = profileId ? await restQuery(`app_profiles?select=id,name&id=eq.${encodeURIComponent(profileId)}&limit=1`, { method: "GET" }) : [];
+  if (cleanText(profiles?.[0]?.name).toLowerCase() !== "administrator") {
+    const error = new Error("Only administrators can manage users and profiles.");
+    error.statusCode = 403;
+    throw error;
+  }
+  return { user };
 }
 
 function sendError(res, error) {

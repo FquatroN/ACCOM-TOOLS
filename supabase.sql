@@ -567,6 +567,10 @@ grant select, insert, update, delete on table public.review_import_runs to anon;
 grant select, insert, update, delete on table public.review_import_staging to anon;
 grant select, insert, update, delete on table public.reviews to anon;
 
+-- Profile changes and review deletions are restricted to server-side APIs.
+revoke delete on table public.reviews from public, anon, authenticated;
+revoke insert, update, delete on table public.app_profiles, public.user_profile_assignments from public, anon, authenticated;
+
 -- Authenticated-only access
 create policy "communications_select_authenticated"
 on public.communications

@@ -36,3 +36,6 @@ begin
     execute format('grant select, insert, update, delete on table public.%I to service_role', table_name);
   end loop;
 end $$;
+
+-- Reapply the later review-admin-delete migration after this historical grant
+-- migration when rebuilding an existing database.

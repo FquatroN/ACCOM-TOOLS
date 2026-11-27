@@ -2640,6 +2640,7 @@ const els = {
   reviewsResumeStatus: document.getElementById("reviews-resume-status"),
   reviewDetailModal: document.getElementById("review-detail-modal"),
   reviewDetailClose: document.getElementById("review-detail-close"),
+  reviewDetailDelete: document.getElementById("review-detail-delete"),
   reviewsDetail: document.getElementById("reviews-detail"),
   reviewsStatus: document.getElementById("reviews-status"),
   reviewsQaPrompt: document.getElementById("reviews-qa-prompt"),
@@ -3479,6 +3480,7 @@ function bindEvents() {
   els.reviewsRows.addEventListener("click", onReviewRowClick);
   els.reviewsMobileCards?.addEventListener("click", onReviewRowClick);
   els.reviewDetailClose.addEventListener("click", closeReviewDetailModal);
+  els.reviewDetailDelete?.addEventListener("click", deleteSelectedReview);
   els.reviewsExport.addEventListener("click", exportReviewsToCsv);
   els.reviewsPrevPage.addEventListener("click", () => setReviewListPage(state.reviewListPage - 1));
   els.reviewsNextPage.addEventListener("click", () => setReviewListPage(state.reviewListPage + 1));
@@ -30603,8 +30605,31 @@ function findReviewById(reviewId, rows = state.reviews) {
 
 function openReviewDetailModal() {
   if (!els.reviewDetailModal) return;
+  if (els.reviewDetailDelete) els.reviewDetailDelete.hidden = !isAdministratorProfile();
   els.reviewDetailModal.hidden = false;
   document.body.classList.add("modal-open");
+}
+
+async function deleteSelectedReview() {
+  const id = clean(state.reviewSelectedId);
+  if (!isAdministratorProfile() || !id || els.reviewDetailDelete?.disabled) return;
+  if (!window.confirm("Permanently delete this review from ACCOM Tools? This cannot be undone.")) return;
+  if (els.reviewDetailDelete) els.reviewDetailDelete.disabled = true;
+  try {
+    await api(`/api/reviews?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    state.reviews = state.reviews.filter((review) => clean(review.id) !== id);
+    if (clean(state.reviewSelectedId) === id) {
+      state.reviewSelectedId = "";
+      closeReviewDetailModal();
+    }
+    renderReviews();
+    setReviewsStatus("Review deleted.");
+    await loadSidebarReviewSummary({ silent: true });
+  } catch (error) {
+    showToast(`Could not delete review: ${error.message}`, "error");
+  } finally {
+    if (els.reviewDetailDelete) els.reviewDetailDelete.disabled = false;
+  }
 }
 
 function closeReviewDetailModal() {

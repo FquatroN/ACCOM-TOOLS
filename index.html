@@ -18,7 +18,7 @@
     <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
     <script defer src="recent20.js?v=20260416-reviews-expedia"></script>
-    <script defer src="app-main.js?v=20261029-communications-audit"></script>
+    <script defer src="app-main.js?v=20261127-review-delete"></script>
   </head>
   <body style="visibility: hidden">
     <main id="app-shell" class="app-layout">
@@ -920,6 +920,7 @@
               <div class="bar">
                 <h2>Review Detail</h2>
                 <div class="actions">
+                  <button id="review-detail-delete" type="button" class="danger" hidden>Delete review</button>
                   <button id="review-detail-close" type="button" class="ghost">Close</button>
                 </div>
               </div>
