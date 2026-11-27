@@ -18,7 +18,7 @@
     <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
     <script defer src="recent20.js?v=20260416-reviews-expedia"></script>
-    <script defer src="app-main.js?v=20261127-night-report-columns"></script>
+    <script defer src="app-main.js?v=20261127-night-report-history"></script>
   </head>
   <body style="visibility: hidden">
     <main id="app-shell" class="app-layout">
@@ -729,11 +729,11 @@
 
         <section id="view-night-report" class="view" hidden>
           <section class="feature-title"><h2>Night Report</h2></section>
-          <section class="card"><div class="bar"><h2>Current Report</h2><div class="actions"><button id="night-report-new" type="button">New Report</button><button id="night-report-save" type="button" class="ghost">Save Draft</button><button id="night-report-submit" type="button">Submit</button></div></div>
+          <section class="card"><div class="bar"><h2>Current Report</h2><div class="actions"><button id="night-report-new" type="button">New Report</button><button id="night-report-history-button" type="button" class="ghost">Report History</button><button id="night-report-save" type="button" class="ghost">Save Draft</button><button id="night-report-submit" type="button">Submit</button></div></div>
             <p id="night-report-status" class="auth-status" role="status"></p>
             <div id="night-report-editor"></div>
           </section>
-          <section class="card"><h2>Report History</h2><div id="night-report-history"></div></section>
+          <section id="night-report-history-modal" class="modal-backdrop" hidden><section class="card modal-card"><div class="bar"><h2>Report History</h2><button id="night-report-history-close" type="button" class="ghost">Close</button></div><div class="table-wrap" id="night-report-history"></div></section></section>
           <section id="night-report-modal" class="modal-backdrop" hidden><section class="card modal-card"><div class="bar"><h2>Report Detail</h2><div class="actions"><button id="night-report-retry" type="button" class="ghost">Retry email</button><button id="night-report-reopen" type="button">Reopen</button><button id="night-report-close" type="button" class="ghost">Close</button></div></div><p id="night-report-detail-status" class="auth-status" role="status"></p><div id="night-report-detail"></div></section></section>
         </section>
 
