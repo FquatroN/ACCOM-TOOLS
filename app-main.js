@@ -4635,6 +4635,7 @@ function renderLayout() {
   els.settingsMenuBakery.hidden = !canSettings("bakery");
   els.settingsMenuLaundry.hidden = !canSettings("laundry");
   els.settingsMenuAdminUsers.hidden = !canSettings("admin-users");
+  updateSettingsGroupVisibility();
   els.settingsMenuGeneral.classList.toggle("active", state.settingsSection === "general");
   els.settingsMenuCommunications.classList.toggle("active", state.settingsSection === "communications");
   els.settingsMenuGuests?.classList.toggle("active", state.settingsSection === "guests");
@@ -4743,6 +4744,12 @@ async function ensureAdminUsersData() {
     setAdminUsersStatus(`Failed to load users: ${e.message}`);
   }
   renderAdminUsers();
+}
+
+function updateSettingsGroupVisibility() {
+  document.querySelectorAll("[data-settings-group]").forEach((group) => {
+    group.hidden = !Array.from(group.querySelectorAll(".nav-link")).some((item) => !item.hidden);
+  });
 }
 
 function renderSettingsSection() {

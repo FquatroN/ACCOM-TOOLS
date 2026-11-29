@@ -2123,24 +2123,13 @@
         <section id="view-settings" class="view" hidden>
           <section class="card settings-shell">
             <aside class="settings-nav">
-              <p class="eyebrow">Settings</p>
+              <section class="settings-nav-group" data-settings-group="app" aria-label="App settings">
+              <p class="eyebrow">App</p>
               <button id="settings-menu-communications" type="button" class="nav-link">
                 Communications
               </button>
               <button id="settings-menu-guests" type="button" class="nav-link">
                 Guests
-              </button>
-              <button id="settings-menu-financial-docs" type="button" class="nav-link">
-                Financial Documents
-              </button>
-              <button id="settings-menu-import-data" type="button" class="nav-link">
-                Import Data
-              </button>
-              <button id="settings-menu-financial-reconciliation" type="button" class="nav-link">
-                Reconciliation
-              </button>
-              <button id="settings-menu-bi-settings" type="button" class="nav-link">
-                BI-Settings
               </button>
               <button id="settings-menu-cash" type="button" class="nav-link">
                 Cash Control
@@ -2170,12 +2159,26 @@
               <button id="settings-menu-maintenance" type="button" class="nav-link">
                 Maintenance
               </button>
+              </section>
+              <section class="settings-nav-group" data-settings-group="backoffice" aria-label="Backoffice settings">
+              <p class="eyebrow">Backoffice</p>
+              <button id="settings-menu-financial-docs" type="button" class="nav-link">Financial Documents</button>
+              <button id="settings-menu-import-data" type="button" class="nav-link">Import Data</button>
+              <button id="settings-menu-financial-reconciliation" type="button" class="nav-link">Reconciliation</button>
+              </section>
+              <section class="settings-nav-group" data-settings-group="bi" aria-label="Business Intelligence settings">
+              <p class="eyebrow">Business Intelligence</p>
+              <button id="settings-menu-bi-settings" type="button" class="nav-link">BI-Settings</button>
+              </section>
+              <section class="settings-nav-group" data-settings-group="settings" aria-label="General settings">
+              <p class="eyebrow">Settings</p>
               <button id="settings-menu-admin-users" type="button" class="nav-link">
                 Admin Users
               </button>
               <button id="settings-menu-general" type="button" class="nav-link active">
                 General
               </button>
+              </section>
             </aside>
             <div class="settings-content">
               <div id="settings-view-general">
