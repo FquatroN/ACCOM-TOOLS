@@ -278,8 +278,37 @@ function mapCashTableRow(row, settings) {
 }
 
 async function loadCashTableRows(settings) {
-  const rows = await restQuery("cash_control_records?select=*", { method: "GET" });
-  return sanitizeCashControlRecords((Array.isArray(rows) ? rows : []).map((row) => mapCashTableRow(row, settings)), settings);
+  const rows = [];
+  let cursor = "";
+  while (true) {
+    const page = await restQuery(`cash_control_records?select=*&order=record_day.desc,id.desc&limit=1000${cursor}`, { method: "GET" });
+    if (!Array.isArray(page)) throw new Error("Could not load cash control records.");
+    rows.push(...page);
+    if (page.length < 1000) break;
+    const last = page[page.length - 1];
+    if (!last?.record_day || !last?.id) throw new Error("Could not continue loading cash control records.");
+    cursor = `&or=${encodeURIComponent(`(record_day.lt.${last.record_day},and(record_day.eq.${last.record_day},id.lt.${last.id}))`)}`;
+  }
+  return sanitizeCashControlRecords(rows.map((row) => mapCashTableRow(row, settings)), settings);
+}
+
+async function assertCashShiftCanBeCreated(record) {
+  const day = encodeURIComponent(record.day);
+  const shift = encodeURIComponent(record.shiftId);
+  const [duplicate, open] = await Promise.all([
+    restQuery(`cash_control_records?select=id&record_day=eq.${day}&shift_id=eq.${shift}&limit=1`, { method: "GET" }),
+    restQuery("cash_control_records?select=id&status=eq.O&limit=1", { method: "GET" }),
+  ]);
+  if (duplicate.length) {
+    const error = new Error(`A cash control record for ${record.day} ${record.shiftName || record.shiftId} already exists. Refresh the page to view it.`);
+    error.statusCode = 409;
+    throw error;
+  }
+  if (open.length) {
+    const error = new Error("Close the current open shift before adding a new record. Refresh the page to view it.");
+    error.statusCode = 409;
+    throw error;
+  }
 }
 
 function buildCashTableBody(record, existing = {}) {
@@ -391,11 +420,19 @@ module.exports = async function handler(req, res) {
       }
       const nextRecord = sanitizeCashControlRecord({ ...body, status: "O" }, current.settings);
       validateCashControlRecord(nextRecord, current.rows, current.settings, { isCreate: true });
-      await createCashTableRows([{
-        ...nextRecord,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      }]);
+      await assertCashShiftCanBeCreated(nextRecord);
+      try {
+        await createCashTableRows([{
+          ...nextRecord,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }]);
+      } catch (error) {
+        if (error?.supabasePayload?.code !== "23505" || !String(error.message || "").includes("cash_control_records_day_shift_unique")) throw error;
+        const conflict = new Error(`A cash control record for ${nextRecord.day} ${nextRecord.shiftName || nextRecord.shiftId} already exists. Refresh the page to view it.`);
+        conflict.statusCode = 409;
+        throw conflict;
+      }
       const rows = await loadCashTableRows(current.settings);
       res.status(200).json({ rows, settings: current.settings });
       return;
