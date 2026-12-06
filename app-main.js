@@ -14889,6 +14889,20 @@ function applyGuestsRecordsResultClient(recordsResult = {}, countriesFallback = 
   if (!state.guestsEditingId) state.guestsDraft = emptyGuestDraft();
 }
 
+function applyGuestMutationResultClient(result = {}) {
+  if (Array.isArray(result.rows)) {
+    state.guestsRows = sortGuestsRowsClient(result.rows.map(normalizeGuestRecordClient));
+  } else if (result.record) {
+    const record = normalizeGuestRecordClient(result.record);
+    state.guestsRows = sortGuestsRowsClient([...state.guestsRows.filter((row) => row.id !== record.id), record]);
+    state.guestsRows = getFilteredGuestsRows();
+  } else if (result.deletedId) {
+    state.guestsRows = state.guestsRows.filter((row) => row.id !== result.deletedId);
+  } else {
+    throw new Error("The guest save response was incomplete. Refresh the list.");
+  }
+}
+
 async function loadGuestsSettings({ silent = false } = {}) {
   try {
     const result = await api("/api/guests-settings");
@@ -15498,7 +15512,7 @@ async function saveGuestRecord(mode = "new", id = "", options = {}) {
       method: isEdit ? "PUT" : "POST",
       body: buildGuestPayload(draft, { isEdit }),
     });
-    state.guestsRows = sortGuestsRowsClient((Array.isArray(result?.rows) ? result.rows : []).map(normalizeGuestRecordClient));
+    applyGuestMutationResultClient(result);
     state.guestsSettings = normalizeGuestsSettingsClient(result?.settings || state.guestsSettings);
     state.guestsCountries = Array.isArray(result?.countries) ? result.countries : state.guestsCountries;
     state.guestsLoaded = true;
@@ -15538,7 +15552,7 @@ async function deleteGuestRecord(id) {
   if (!window.confirm("Delete this guest record?")) return;
   try {
     const result = await api(buildGuestsApiPathClient("/api/guests", state.guestsFilters, id), { method: "DELETE" });
-    state.guestsRows = sortGuestsRowsClient((Array.isArray(result?.rows) ? result.rows : []).map(normalizeGuestRecordClient));
+    applyGuestMutationResultClient(result);
     state.guestsEditingId = "";
     state.guestsEditDraft = null;
     clearGuestsQuickEdit();
@@ -15560,7 +15574,7 @@ async function copyGuestRecord(id) {
       method: "POST",
       body: buildGuestPayload(buildGuestCopyDraft(record)),
     });
-    state.guestsRows = sortGuestsRowsClient((Array.isArray(result?.rows) ? result.rows : []).map(normalizeGuestRecordClient));
+    applyGuestMutationResultClient(result);
     state.guestsSettings = normalizeGuestsSettingsClient(result?.settings || state.guestsSettings);
     state.guestsCountries = Array.isArray(result?.countries) ? result.countries : state.guestsCountries;
     state.guestsLoaded = true;
@@ -15784,7 +15798,7 @@ async function saveGuestQuickEdit(id, field, rawValue) {
     method: "PUT",
     body: buildGuestPayload(draft),
   });
-  state.guestsRows = sortGuestsRowsClient((Array.isArray(result?.rows) ? result.rows : []).map(normalizeGuestRecordClient));
+  applyGuestMutationResultClient(result);
   state.guestsSettings = normalizeGuestsSettingsClient(result?.settings || state.guestsSettings);
   state.guestsCountries = Array.isArray(result?.countries) ? result.countries : state.guestsCountries;
   state.guestsLoaded = true;

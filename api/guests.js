@@ -323,19 +323,25 @@ function buildGuestTableBody(record, existing = {}) {
 }
 
 async function createGuestTableRow(record, existing = {}) {
-  await restQuery("guest_records", {
+  const rows = await restQuery("guest_records", {
     method: "POST",
     body: [buildGuestTableBody(record, existing)],
     preferRepresentation: true,
   });
+  if (!Array.isArray(rows) || !rows[0]) throw new Error("Guest record was saved but could not be returned. Refresh the list.");
+  return mapGuestTableRow(rows[0]);
 }
 
 async function updateGuestTableRow(id, record, existing = {}) {
-  await restQuery(`guest_records?id=eq.${encodeURIComponent(id)}`, {
+  const rows = await restQuery(`guest_records?id=eq.${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: buildGuestTableBody(record, existing),
     preferRepresentation: true,
   });
+  if (!Array.isArray(rows) || !rows[0]) {
+    const error = new Error("Guest record not found."); error.statusCode = 404; throw error;
+  }
+  return mapGuestTableRow(rows[0]);
 }
 
 async function updateBlankGuestTableFields(ids, { checkOut = "", ha = "" } = {}) {
@@ -361,9 +367,13 @@ async function updateBlankGuestTableFields(ids, { checkOut = "", ha = "" } = {})
 }
 
 async function deleteGuestTableRow(id) {
-  await restQuery(`guest_records?id=eq.${encodeURIComponent(id)}`, {
+  const rows = await restQuery(`guest_records?id=eq.${encodeURIComponent(id)}`, {
     method: "DELETE",
+    preferRepresentation: true,
   });
+  if (!Array.isArray(rows) || !rows.length) {
+    const error = new Error("Guest record not found."); error.statusCode = 404; throw error;
+  }
 }
 
 function validateGuestSave(existingRows, record, { excludeId = "" } = {}) {
@@ -424,6 +434,10 @@ function mergeLegacyRows(existingRows, input, id = "") {
 async function loadRowsAndSettings(filters = {}, options = {}) {
   const { payload } = await loadGuestsPayloadRow();
   try {
+    if (cleanId(options?.mode).toLowerCase() === "probe") {
+      await restQuery("guest_records?select=id&limit=1", { method: "GET" });
+      return { mode: "table", settings: payload.settings, rows: [] };
+    }
     const rows = await loadGuestTableRows(filters, options);
     return { mode: "table", settings: payload.settings, rows };
   } catch (error) {
@@ -445,7 +459,7 @@ module.exports = async function handler(req, res) {
 
     if (req.method === "POST") {
       const body = await parseBody(req);
-      const current = await loadRowsAndSettings({}, { mode: "all" });
+      const current = await loadRowsAndSettings({}, { mode: "probe" });
       if (current.mode === "legacy") {
         const { rowId, payload } = await loadGuestsPayloadRow();
         const nextRows = mergeLegacyRows(payload.rows, body);
@@ -457,20 +471,19 @@ module.exports = async function handler(req, res) {
       validateGuestBirthDateForSave(nextRecord);
       const duplicate = await findDuplicateGuestTableRow(nextRecord);
       if (duplicate) validateGuestSave([duplicate], nextRecord);
-      await createGuestTableRow({
+      const record = await createGuestTableRow({
         ...nextRecord,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
-      const rows = await loadGuestTableRows(responseFilters);
-      res.status(200).json({ rows, settings: current.settings, countries: COUNTRIES });
+      res.status(200).json({ record });
       return;
     }
 
     if (req.method === "PUT") {
       const id = cleanId(req.query?.id);
       const body = await parseBody(req);
-      const current = await loadRowsAndSettings({}, { mode: "all" });
+      const current = await loadRowsAndSettings({}, { mode: "probe" });
       if (cleanId(body?.action).toLowerCase() === "copy_down") {
         const targetIds = [...new Set((Array.isArray(body?.targetIds) ? body.targetIds : []).map(cleanId).filter(Boolean))];
         const checkOut = cleanId(body?.checkOut);
@@ -525,9 +538,8 @@ module.exports = async function handler(req, res) {
       validateGuestBirthDateForSave(nextRecord);
       const duplicate = await findDuplicateGuestTableRow(nextRecord, id);
       if (duplicate) validateGuestSave([duplicate], nextRecord, { excludeId: id });
-      await updateGuestTableRow(id, nextRecord, existing);
-      const rows = await loadGuestTableRows(responseFilters);
-      res.status(200).json({ rows, settings: current.settings, countries: COUNTRIES });
+      const record = await updateGuestTableRow(id, nextRecord, existing);
+      res.status(200).json({ record });
       return;
     }
 
@@ -537,7 +549,7 @@ module.exports = async function handler(req, res) {
         res.status(400).json({ error: "Guest id is required." });
         return;
       }
-      const current = await loadRowsAndSettings({}, { mode: "all" });
+      const current = await loadRowsAndSettings({}, { mode: "probe" });
       if (current.mode === "legacy") {
         const { rowId, payload } = await loadGuestsPayloadRow();
         const nextRows = payload.rows.filter((item) => cleanId(item.id) !== id);
@@ -546,8 +558,7 @@ module.exports = async function handler(req, res) {
         return;
       }
       await deleteGuestTableRow(id);
-      const rows = await loadGuestTableRows(responseFilters);
-      res.status(200).json({ rows, settings: current.settings, countries: COUNTRIES });
+      res.status(200).json({ deletedId: id });
       return;
     }
 
