@@ -27803,10 +27803,11 @@ function renderIneReportValues() {
     if (Object.values(report.propertySettings).some((value) => value == null || value === '')) missing.push('establishment settings');
     status.textContent = missing.length ? `Missing: ${missing.join(', ')}. You can export with these values blank.` : 'Report values ready.';
     const fmt = (v) => v == null || v === '' ? 'Missing' : escape(String(v));
+    const fmtEuro = (v) => v == null || v === '' ? 'Missing' : escape(new Intl.NumberFormat('pt-PT', {maximumFractionDigits:0}).format(Number(v)));
     const p = report.propertySettings;
     const revenueTotal = report.accommodation == null || report.drinks == null ? null : report.accommodation + report.drinks;
     const payrollTotal = Object.values(report.payroll).some((value) => value == null) ? null : Object.values(report.payroll).reduce((a,b) => a+b,0);
-    output.innerHTML = `<p>Establishment: ${fmt(p.establishmentId)} · CAE: ${fmt(p.cae)} · Activity: ${fmt(p.activity)} · Category: ${fmt(p.category)}</p><p>No guest movement: ${fmt(p.noGuestMovement)} · Seasonal operation: ${fmt(p.seasonalOperation)} · Days open: ${report.openingDays}</p><p>Rooms available: ${fmt(p.roomsAvailable)} · Individual beds: ${fmt(p.individualBeds)} · Rooms used: ${fmt(p.roomsUsed)} · Personnel: ${fmt(p.personnel)}</p><p>Accommodation (ex VAT): ${fmt(report.accommodation)} · Drinks (ex VAT): ${fmt(report.drinks)} · Total revenue: ${fmt(revenueTotal)}</p><p>Remuneration: ${fmt(report.payroll.remuneration)} · Charges: ${fmt(report.payroll.charges)} · Other personnel costs: ${fmt(report.payroll.other)} · Total: ${fmt(payrollTotal)}</p>`;
+    output.innerHTML = `<p>Establishment: ${fmt(p.establishmentId)} · CAE: ${fmt(p.cae)} · Activity: ${fmt(p.activity)} · Category: ${fmt(p.category)}</p><p>No guest movement: ${fmt(p.noGuestMovement)} · Seasonal operation: ${fmt(p.seasonalOperation)} · Days open: ${report.openingDays}</p><p>Rooms available: ${fmt(p.roomsAvailable)} · Individual beds: ${fmt(p.individualBeds)} · Rooms used: ${fmt(p.roomsUsed)} · Personnel: ${fmt(p.personnel)}</p><p>Accommodation (ex VAT): ${fmtEuro(report.accommodation)} · Drinks (ex VAT): ${fmtEuro(report.drinks)} · Total revenue: ${fmtEuro(revenueTotal)}</p><p>Remuneration: ${fmtEuro(report.payroll.remuneration)} · Charges: ${fmtEuro(report.payroll.charges)} · Other personnel costs: ${fmtEuro(report.payroll.other)} · Total: ${fmtEuro(payrollTotal)}</p>`;
   } catch (error) { status.textContent = error.message; output.innerHTML = ''; }
 }
 
@@ -27833,7 +27834,11 @@ async function exportGuestsBiIneToExcel() {
     if (incomplete && !window.confirm('Some report values are missing. Export the workbook with those cells blank?')) return;
     const sheets = IneWorkbook.buildIneWorkbookData(report, guestReport);
     const workbook = XLSX.utils.book_new();
-    Object.entries(sheets).forEach(([name, rows]) => XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), name));
+    Object.entries(sheets).forEach(([name, rows]) => {
+      const sheet = XLSX.utils.aoa_to_sheet(rows);
+      if (name === 'reditos e remun') IneWorkbook.formatIneFinancialSheet(sheet);
+      XLSX.utils.book_append_sheet(workbook, sheet, name);
+    });
     XLSX.writeFile(workbook, `${month.replace('-', '')}-${ha}.xlsx`);
     showToast('INE workbook exported.', 'success');
   } catch (error) { showToast(`INE export failed: ${error.message}`, 'error'); }

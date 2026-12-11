@@ -30,5 +30,11 @@
     ];
     return {'Paises':countries,'reditos e remun':financial};
   }
-  return {reportValues,buildIneWorkbookData};
+  function formatIneFinancialSheet(sheet) {
+    for (const address of ['B17','B18','B19','B21','B22','B23','B24']) {
+      if (sheet[address]?.t === 'n') sheet[address].z = '#,##0';
+    }
+    return sheet;
+  }
+  return {reportValues,buildIneWorkbookData,formatIneFinancialSheet};
 });
