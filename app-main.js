@@ -27778,7 +27778,8 @@ async function loadIneReport() {
   const opening = document.getElementById('guests-bi-ine-opening-days');
   const request = ++ineReportRequest;
   ineReportData = null;
-  opening.value = '';
+  const [year, monthNumber] = month.split('-').map(Number);
+  opening.value = String(new Date(Date.UTC(year, monthNumber, 0)).getUTCDate());
   output.innerHTML = '';
   if (!['H','A'].includes(ha)) { status.textContent = 'Select one property to prepare the report.'; return; }
   status.textContent = 'Loading report values...';
