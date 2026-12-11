@@ -1,4 +1,5 @@
 const { parseBody, requireFeature, restQuery, sendError } = require("./_supabase");
+const { validateIneSettings } = require("./_guests-bi-ine");
 const {
   BI_SETTINGS_KEY,
   safeBiSettings,
@@ -14,6 +15,7 @@ async function loadBiSettings() {
 
 async function saveBiSettings(settings) {
   const safe = sanitizeBiSettings(settings);
+  validateIneSettings(safe.ine);
   const existing = await restQuery(`app_settings?select=id&setting_key=eq.${encodeURIComponent(BI_SETTINGS_KEY)}&limit=1`, {
     method: "GET",
   });

@@ -2143,6 +2143,10 @@ const els = {
   biSettingsSave: document.getElementById("bi-settings-save"),
   biSettingsSaleCategoriesTab: document.getElementById("bi-settings-sale-categories-tab"),
   biSettingsFdmAccountCategoriesTab: document.getElementById("bi-settings-fdm-account-categories-tab"),
+  biSettingsIneTab: document.getElementById("bi-settings-ine-tab"),
+  biSettingsInePanel: document.getElementById("bi-settings-ine-panel"),
+  biSettingsIneFields: document.getElementById("bi-settings-ine-fields"),
+  biSettingsIneStatus: document.getElementById("bi-settings-ine-status"),
   biSettingsSaleCategoriesPanel: document.getElementById("bi-settings-sale-categories-panel"),
   biSettingsFdmAccountCategoriesPanel: document.getElementById("bi-settings-fdm-account-categories-panel"),
   biSettingsAddSaleCategory: document.getElementById("bi-settings-add-sale-category"),
@@ -2879,6 +2883,7 @@ function bindEvents() {
   els.guestsBiNationalitiesFilterHa?.addEventListener("change", () => onGuestsBiHaChange("nationalities"));
   els.guestsBiMonthFilterYear?.addEventListener("change", onGuestsBiMonthFilterYearChange);
   els.guestsBiIneFilterMonth?.addEventListener("change", onGuestsBiIneMonthChange);
+  document.getElementById('guests-bi-ine-opening-days')?.addEventListener('input', renderIneReportValues);
   els.guestsBiIneFilterHa?.addEventListener("change", () => onGuestsBiHaChange("ine"));
   els.guestsBiIneExportExcel?.addEventListener("click", exportGuestsBiIneToExcel);
   els.guestsBiDetailsFilterYear?.addEventListener("change", () => onGuestsBiYearChange("details"));
@@ -3083,6 +3088,11 @@ function bindEvents() {
   els.biSettingsSave?.addEventListener("click", saveBiSettings);
   els.biSettingsSaleCategoriesTab?.addEventListener("click", () => setBiSettingsTab("sale-categories"));
   els.biSettingsFdmAccountCategoriesTab?.addEventListener("click", () => setBiSettingsTab("fdm-account-categories"));
+  els.biSettingsIneTab?.addEventListener("click", () => setBiSettingsTab("ine"));
+  els.biSettingsIneFields?.addEventListener("input", onBiSettingsIneInput);
+  document.getElementById('ine-payroll-preview')?.addEventListener('click', previewInePayroll);
+  document.getElementById('ine-payroll-confirm')?.addEventListener('click', confirmInePayroll);
+  document.getElementById('ine-payroll-file')?.addEventListener('change', () => { inePayrollPreview = null; inePayrollPreviewSequence++; document.getElementById('ine-payroll-confirm').hidden = true; document.getElementById('ine-payroll-preview-rows').innerHTML = ''; });
   els.biSettingsAddSaleCategory?.addEventListener("click", addBiSettingsSaleCategoryRow);
   els.biSettingsAddFdmAccountCategory?.addEventListener("click", addBiSettingsFdmAccountCategoryRow);
   els.biSettingsSaleCategoriesBody?.addEventListener("input", onBiSettingsInput);
@@ -20678,11 +20688,12 @@ function normalizeBiSettingsClient(settings = {}) {
   return {
     saleItemCategories: saleItemCategories.length ? saleItemCategories : clone(DEFAULT_BI_SALE_ITEM_CATEGORIES),
     fdmAccountCategories: fdmAccountCategories.length ? fdmAccountCategories : clone(DEFAULT_BI_FDM_ACCOUNT_CATEGORIES),
+    ine: { properties: { H: { ...(settings?.ine?.properties?.H || {}) }, A: { ...(settings?.ine?.properties?.A || {}) } }, payrollAllocation: { H: settings?.ine?.payrollAllocation?.H ?? 50, A: settings?.ine?.payrollAllocation?.A ?? 50 } },
   };
 }
 
 function setBiSettingsStatus(message = "", tone = "") {
-  [els.biSettingsStatus, els.biSettingsFdmAccountCategoriesStatus]
+  [els.biSettingsStatus, els.biSettingsFdmAccountCategoriesStatus, els.biSettingsIneStatus]
     .filter(Boolean)
     .forEach((element) => {
       element.textContent = message;
@@ -20789,6 +20800,11 @@ async function saveBiSettings() {
 }
 
 function renderBiSettings() {
+  if (els.biSettingsIneFields) {
+    const ine = normalizeBiSettingsClient(state.biSettings).ine;
+    const fields = [['establishmentId','Establishment ID'],['cae','CAE'],['activity','Activity'],['category','Category'],['noGuestMovement','No guest movement'],['seasonalOperation','Seasonal operation'],['roomsAvailable','Available rooms'],['individualBeds','Individual beds'],['roomsUsed','Rooms used'],['personnel','Personnel']];
+    els.biSettingsIneFields.innerHTML = ['H','A'].map((property) => `<h4>${property === 'H' ? 'Hostel' : 'Cruz Apartments'}</h4><div class="grid settings-grid">${fields.map(([field,label]) => `<label>${label}<input type="${['roomsAvailable','individualBeds','roomsUsed','personnel'].includes(field) ? 'number' : 'text'}" data-ine-property="${property}" data-ine-field="${field}" value="${escape(String(ine.properties[property][field] ?? ''))}" /></label>`).join('')}<label>Payroll allocation (%)<input type="number" min="0" max="100" step="any" data-ine-property="${property}" data-ine-field="payrollAllocation" value="${escape(String(ine.payrollAllocation[property]))}" /></label></div>`).join('');
+  }
   const saleItemCategories = Array.isArray(state.biSettings?.saleItemCategories) ? state.biSettings.saleItemCategories : [];
   if (els.biSettingsSaleCategoriesBody) {
     els.biSettingsSaleCategoriesBody.innerHTML = saleItemCategories.length
@@ -20817,7 +20833,9 @@ function renderBiSettings() {
 }
 
 function setBiSettingsTab(tab) {
-  state.biSettingsTab = tab === "fdm-account-categories" ? "fdm-account-categories" : "sale-categories";
+  state.biSettingsTab = ["fdm-account-categories", "ine"].includes(tab) ? tab : "sale-categories";
+  if (els.biSettingsIneTab) { els.biSettingsIneTab.classList.toggle("active-tab", state.biSettingsTab === "ine"); els.biSettingsIneTab.classList.toggle("ghost", state.biSettingsTab !== "ine"); }
+  if (els.biSettingsInePanel) els.biSettingsInePanel.hidden = state.biSettingsTab !== "ine";
   if (els.biSettingsSaleCategoriesTab) {
     els.biSettingsSaleCategoriesTab.classList.toggle("active-tab", state.biSettingsTab === "sale-categories");
     els.biSettingsSaleCategoriesTab.classList.toggle("ghost", state.biSettingsTab !== "sale-categories");
@@ -20828,6 +20846,50 @@ function setBiSettingsTab(tab) {
   }
   if (els.biSettingsSaleCategoriesPanel) els.biSettingsSaleCategoriesPanel.hidden = state.biSettingsTab !== "sale-categories";
   if (els.biSettingsFdmAccountCategoriesPanel) els.biSettingsFdmAccountCategoriesPanel.hidden = state.biSettingsTab !== "fdm-account-categories";
+}
+
+function onBiSettingsIneInput(event) {
+  const { ineProperty: property, ineField: field } = event.target.dataset || {};
+  if (!['H', 'A'].includes(property) || !field) return;
+  const ine = normalizeBiSettingsClient(state.biSettings).ine;
+  if (field === 'payrollAllocation') ine.payrollAllocation[property] = event.target.value;
+  else ine.properties[property][field] = event.target.value;
+  state.biSettings = { ...state.biSettings, ine };
+}
+
+let inePayrollPreview = null;
+let inePayrollPreviewSequence = 0;
+async function previewInePayroll() {
+  const request = ++inePayrollPreviewSequence;
+  const output = document.getElementById('ine-payroll-preview-rows');
+  const confirmButton = document.getElementById('ine-payroll-confirm');
+  inePayrollPreview = null;
+  confirmButton.hidden = true;
+  try {
+    const file = document.getElementById('ine-payroll-file').files[0];
+    if (!file || !window.XLSX || !window.InePayroll) throw new Error('Choose a payroll workbook first.');
+    const workbook = XLSX.read(await file.arrayBuffer(), {type:'array', cellDates:true});
+    const sheet = workbook.Sheets.Folha1;
+    if (!sheet) throw new Error('The workbook must contain the Folha1 sheet.');
+    const rows = XLSX.utils.sheet_to_json(sheet, {header:1, raw:true, defval:null});
+    const months = InePayroll.parseInePayrollGrid(rows);
+    const existing = await api('/api/guests-bi-ine-payroll');
+    if (request !== inePayrollPreviewSequence) return;
+    const known = new Set((existing.months || []).map((row) => row.month));
+    output.innerHTML = `<table><thead><tr><th>Month</th><th>Remuneration</th><th>Charges</th><th>Other</th><th>Action</th></tr></thead><tbody>${months.map((row) => `<tr><td>${escape(row.month)}</td>${['remuneration','charges','other'].map((key) => `<td>${row[key] === null ? 'Missing' : escape(String(row[key]))}</td>`).join('')}<td>${known.has(row.month) ? 'Replace' : 'Add'}</td></tr>`).join('')}</tbody></table>`;
+    inePayrollPreview = months;
+    confirmButton.hidden = false;
+    setBiSettingsStatus('Review the payroll values before confirming.');
+  } catch (error) { if (request === inePayrollPreviewSequence) { output.textContent = ''; setBiSettingsStatus(`Payroll preview failed: ${error.message}`, 'error'); } }
+}
+async function confirmInePayroll() {
+  if (!inePayrollPreview) return;
+  try {
+    await api('/api/guests-bi-ine-payroll', {method:'PUT',body:{months:inePayrollPreview}});
+    inePayrollPreview = null;
+    document.getElementById('ine-payroll-confirm').hidden = true;
+    setBiSettingsStatus('Payroll aggregates imported.');
+  } catch (error) { setBiSettingsStatus(`Payroll import failed: ${error.message}`, 'error'); }
 }
 
 function importDataAccountsValidationMessage(row) {
@@ -24609,11 +24671,14 @@ function buildGuestsBiUrlClient(tab = state.guestsBiTab) {
   return `/api/guests-bi${query ? `?${query}` : ""}`;
 }
 
+let guestsBiRequestSequence = 0;
 async function loadGuestsBiData({ silent = false, tab = state.guestsBiTab } = {}) {
   const normalizedTab = normalizeGuestsBiTab(tab);
+  const request = ++guestsBiRequestSequence;
   state.guestsBiLoading = true;
   try {
     const result = await api(buildGuestsBiUrlClient(normalizedTab));
+    if (request !== guestsBiRequestSequence) return;
     const filterState = guestsBiFilterState(normalizedTab);
     state.guestsBiRows = Array.isArray(result?.rows) ? result.rows : [];
     state.guestsBiYears = Array.isArray(result?.years) ? result.years : [];
@@ -24682,6 +24747,8 @@ async function loadGuestsBiData({ silent = false, tab = state.guestsBiTab } = {}
     renderGuestsBi();
     if (!silent) setGuestsBiStatus("Guests BI loaded.");
   } catch (error) {
+    if (request !== guestsBiRequestSequence) return;
+    state.guestsBiLastLoaded = null;
     state.guestsBiRows = [];
     state.guestsBiYears = [];
     state.guestsBiTotals = { totalNights: 0, exempt7Days: 0, exempt13Year: 0 };
@@ -24710,7 +24777,7 @@ async function loadGuestsBiData({ silent = false, tab = state.guestsBiTab } = {}
     renderGuestsBi();
     if (!silent) setGuestsBiStatus(`Failed to load Guests BI: ${error.message}`, "error");
   } finally {
-    state.guestsBiLoading = false;
+    if (request === guestsBiRequestSequence) state.guestsBiLoading = false;
   }
 }
 
@@ -24740,12 +24807,14 @@ function onGuestsBiIneMonthChange() {
   const normalizedTab = "ine";
   guestsBiFilterState(normalizedTab).yearMonth = currentGuestsBiYearMonth(normalizedTab);
   loadGuestsBiData({ silent: true, tab: normalizedTab }).catch(() => {});
+  loadIneReport();
 }
 
 function onGuestsBiHaChange(tab) {
   const normalizedTab = normalizeGuestsBiTab(tab);
   guestsBiFilterState(normalizedTab).ha = currentGuestsBiHa(normalizedTab);
   loadGuestsBiData({ silent: true, tab: normalizedTab }).catch(() => {});
+  if (normalizedTab === 'ine') loadIneReport();
 }
 
 function onGuestsBiMonthFilterYearChange() {
@@ -24756,6 +24825,7 @@ function onGuestsBiMonthFilterYearChange() {
 
 function setGuestsBiTab(tab) {
   state.guestsBiTab = normalizeGuestsBiTab(tab);
+  if (state.guestsBiTab === 'ine') loadIneReport();
   renderGuestsBi();
   const filterState = guestsBiFilterState(state.guestsBiTab);
   const lastLoaded = state.guestsBiLastLoaded || { tab: "", year: "", yearMonth: "", monthYear: "", tmtMonth: "", tmtBookingStatuses: "", ha: "" };
@@ -27698,50 +27768,74 @@ function renderGuestsBiDetails() {
   }
 }
 
-function exportGuestsBiIneToExcel() {
-  const yearMonth = currentGuestsBiYearMonth("ine") || defaultGuestsBiPreviousMonth();
-  const ha = currentGuestsBiHa("ine");
-  const summaryRows = Array.isArray(state.guestsBiIneSummaryRows) ? state.guestsBiIneSummaryRows : [];
-  const detailRows = Array.isArray(state.guestsBiIneDetailRows) ? state.guestsBiIneDetailRows : [];
-  if (!summaryRows.length && !detailRows.length) {
-    showToast("No INE data to export.", "error");
-    return;
-  }
-  const headers = [
-    "Grupo",
-    "Nº de Hóspedes que entraram no mês",
-    "Nº de Hóspedes que dormiram no mês",
-    "Nº de Dormidas (Noites)",
-  ];
-  const summaryBody = summaryRows.map((row) => [
-    row.rowLabel || "-",
-    String(Number(row.guestsEntered || 0)),
-    String(Number(row.guestsSlept || 0)),
-    String(Number(row.nights || 0)),
-  ]);
-  const detailBody = detailRows.map((row) => [
-    row.rowLabel || "-",
-    String(Number(row.guestsEntered || 0)),
-    String(Number(row.guestsSlept || 0)),
-    String(Number(row.nights || 0)),
-  ]);
-  const html = `<!doctype html><html><head><meta charset="utf-8"></head><body>
-    <h2>Guests BI - INE</h2>
-    <p><strong>Year-Month:</strong> ${escape(yearMonth)}<br><strong>HA:</strong> ${escape(ha || "All")}</p>
-    <h3>Residentes em Portugal</h3>
-    <table border="1">
-      <thead><tr>${headers.map((cell) => `<th>${escape(cell)}</th>`).join("")}</tr></thead>
-      <tbody>${summaryBody.length ? summaryBody.map((cells) => `<tr>${cells.map((cell) => `<td>${escape(cell)}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${headers.length}">No INE summary data found.</td></tr>`}</tbody>
-    </table>
-    <br>
-    <h3>Nationalities</h3>
-    <table border="1">
-      <thead><tr>${headers.map((cell) => `<th>${escape(cell)}</th>`).join("")}</tr></thead>
-      <tbody>${detailBody.length ? detailBody.map((cells) => `<tr>${cells.map((cell) => `<td>${escape(cell)}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${headers.length}">No INE nationality data found.</td></tr>`}</tbody>
-    </table>
-  </body></html>`;
-  downloadBlob(`guests_bi_ine_${yearMonth}${ha ? `_${ha}` : ""}.xls`, html, "application/vnd.ms-excel;charset=utf-8;");
-  showToast("INE exported to Excel.", "success");
+let ineReportData = null;
+let ineReportRequest = 0;
+async function loadIneReport() {
+  const month = currentGuestsBiYearMonth('ine') || defaultGuestsBiPreviousMonth();
+  const ha = currentGuestsBiHa('ine');
+  const status = document.getElementById('guests-bi-ine-report-status');
+  const output = document.getElementById('guests-bi-ine-report-values');
+  const opening = document.getElementById('guests-bi-ine-opening-days');
+  const request = ++ineReportRequest;
+  ineReportData = null;
+  opening.value = '';
+  output.innerHTML = '';
+  if (!['H','A'].includes(ha)) { status.textContent = 'Select one property to prepare the report.'; return; }
+  status.textContent = 'Loading report values...';
+  try {
+    const report = await api(`/api/guests-bi-ine-report?month=${encodeURIComponent(month)}&ha=${encodeURIComponent(ha)}`);
+    if (request !== ineReportRequest) return;
+    ineReportData = report;
+    renderIneReportValues();
+  } catch (error) { if (request === ineReportRequest) status.textContent = `Report failed: ${error.message}`; }
+}
+function renderIneReportValues() {
+  if (!ineReportData) return;
+  const status = document.getElementById('guests-bi-ine-report-status');
+  const output = document.getElementById('guests-bi-ine-report-values');
+  try {
+    const report = IneWorkbook.reportValues(ineReportData, document.getElementById('guests-bi-ine-opening-days').value);
+    const missing = [];
+    if (report.accommodation == null) missing.push('accommodation revenue');
+    if (report.drinks == null) missing.push('drinks revenue');
+    if (Object.values(report.payroll).some((value) => value == null)) missing.push('one or more payroll components');
+    if (Object.values(report.propertySettings).some((value) => value == null || value === '')) missing.push('establishment settings');
+    status.textContent = missing.length ? `Missing: ${missing.join(', ')}. You can export with these values blank.` : 'Report values ready.';
+    const fmt = (v) => v == null || v === '' ? 'Missing' : escape(String(v));
+    const p = report.propertySettings;
+    const revenueTotal = report.accommodation == null || report.drinks == null ? null : report.accommodation + report.drinks;
+    const payrollTotal = Object.values(report.payroll).some((value) => value == null) ? null : Object.values(report.payroll).reduce((a,b) => a+b,0);
+    output.innerHTML = `<p>Establishment: ${fmt(p.establishmentId)} · CAE: ${fmt(p.cae)} · Activity: ${fmt(p.activity)} · Category: ${fmt(p.category)}</p><p>No guest movement: ${fmt(p.noGuestMovement)} · Seasonal operation: ${fmt(p.seasonalOperation)} · Days open: ${report.openingDays}</p><p>Rooms available: ${fmt(p.roomsAvailable)} · Individual beds: ${fmt(p.individualBeds)} · Rooms used: ${fmt(p.roomsUsed)} · Personnel: ${fmt(p.personnel)}</p><p>Accommodation (ex VAT): ${fmt(report.accommodation)} · Drinks (ex VAT): ${fmt(report.drinks)} · Total revenue: ${fmt(revenueTotal)}</p><p>Remuneration: ${fmt(report.payroll.remuneration)} · Charges: ${fmt(report.payroll.charges)} · Other personnel costs: ${fmt(report.payroll.other)} · Total: ${fmt(payrollTotal)}</p>`;
+  } catch (error) { status.textContent = error.message; output.innerHTML = ''; }
+}
+
+async function exportGuestsBiIneToExcel() {
+  const month = currentGuestsBiYearMonth('ine') || defaultGuestsBiPreviousMonth();
+  const ha = currentGuestsBiHa('ine');
+  if (!ineReportData || ineReportData.month !== month || ineReportData.ha !== ha || !window.XLSX || !window.IneWorkbook) { showToast('Select one property and wait for its report to load.', 'error'); return; }
+  const openingDays = document.getElementById('guests-bi-ine-opening-days').value;
+  let guestReport;
+  try {
+    const [fresh, guests] = await Promise.all([
+      api(`/api/guests-bi-ine-report?month=${encodeURIComponent(month)}&ha=${encodeURIComponent(ha)}`),
+      api(buildGuestsBiUrlClient('ine')),
+    ]);
+    if (currentGuestsBiYearMonth('ine') !== month || currentGuestsBiHa('ine') !== ha) throw new Error('Selection changed while preparing the report.');
+    if (clean(guests?.ine?.yearMonth) !== month || clean(guests?.ha).toUpperCase() !== ha || !Array.isArray(guests?.ine?.summaryRows) || !Array.isArray(guests?.ine?.detailRows)) throw new Error('The guest data did not match the selected report.');
+    ineReportData = fresh;
+    guestReport = guests.ine;
+    renderIneReportValues();
+  } catch (error) { showToast(`INE export failed: ${error.message}`, 'error'); return; }
+  try {
+    const report = IneWorkbook.reportValues(ineReportData, openingDays);
+    const incomplete = report.accommodation == null || report.drinks == null || Object.values(report.payroll).some((value) => value == null) || Object.values(report.propertySettings).some((value) => value == null || value === '');
+    if (incomplete && !window.confirm('Some report values are missing. Export the workbook with those cells blank?')) return;
+    const sheets = IneWorkbook.buildIneWorkbookData(report, guestReport);
+    const workbook = XLSX.utils.book_new();
+    Object.entries(sheets).forEach(([name, rows]) => XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), name));
+    XLSX.writeFile(workbook, `${month.replace('-', '')}-${ha}.xlsx`);
+    showToast('INE workbook exported.', 'success');
+  } catch (error) { showToast(`INE export failed: ${error.message}`, 'error'); }
 }
 
 function renderGuestsBi() {

@@ -1,4 +1,5 @@
 const { cleanText } = require("./_supabase");
+const { sanitizeIneSettings } = require("./_guests-bi-ine");
 
 const BI_SETTINGS_KEY = "bi_settings";
 
@@ -122,6 +123,7 @@ function sanitizeBiSettings(source = {}) {
   return {
     saleItemCategories: saleItemCategories.length ? saleItemCategories : clone(DEFAULT_BI_SALE_ITEM_CATEGORIES),
     fdmAccountCategories: fdmAccountCategories.length ? fdmAccountCategories : clone(DEFAULT_BI_FDM_ACCOUNT_CATEGORIES),
+    ine: sanitizeIneSettings(settings.ine),
   };
 }
 

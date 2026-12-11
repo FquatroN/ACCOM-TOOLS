@@ -18,7 +18,9 @@
     <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
     <script defer src="recent20.js?v=20260416-reviews-expedia"></script>
-    <script defer src="app-main.js?v=20261127-night-report-name"></script>
+    <script defer src="ine-payroll.js"></script>
+    <script defer src="ine-workbook.js"></script>
+    <script defer src="app-main.js?v=20261211-ine"></script>
   </head>
   <body style="visibility: hidden">
     <main id="app-shell" class="app-layout">
@@ -2626,8 +2628,21 @@
                   <button id="close-settings-bi-settings" type="button" class="ghost">Back To App</button>
                   <button id="bi-settings-sale-categories-tab" type="button" class="active-tab">Sale Item Categories</button>
                   <button id="bi-settings-fdm-account-categories-tab" type="button" class="ghost">FDM Account Categories</button>
+                  <button id="bi-settings-ine-tab" type="button" class="ghost">INE</button>
                   <button id="bi-settings-save" type="button" class="ghost">Save Configuration</button>
                 </div>
+                <section id="bi-settings-ine-panel" class="settings-block" hidden>
+                  <h3>INE configuration</h3>
+                  <p class="field-hint">Current settings are used whenever a report is generated, including for previous months.</p>
+                  <div id="bi-settings-ine-fields"></div>
+                  <h4>Monthly payroll aggregates</h4>
+                  <p class="field-hint">Import the accounting workbook. Only monthly totals are stored; blanks stay missing.</p>
+                  <input id="ine-payroll-file" type="file" accept=".xlsx,.xls" />
+                  <button id="ine-payroll-preview" type="button" class="ghost">Preview import</button>
+                  <div id="ine-payroll-preview-rows"></div>
+                  <button id="ine-payroll-confirm" type="button" hidden>Confirm import</button>
+                  <p id="bi-settings-ine-status" class="auth-status"></p>
+                </section>
                 <section id="bi-settings-sale-categories-panel" class="settings-block">
                   <div class="bar">
                     <h3>BI Sale Item Categories</h3>
@@ -4319,6 +4334,12 @@
                 </select>
               </label>
             </div>
+            <section class="guests-bi-line-card">
+              <h3>INE report details</h3>
+              <label>Days open <input id="guests-bi-ine-opening-days" type="number" min="0" max="31" placeholder="Days in selected month" /></label>
+              <p id="guests-bi-ine-report-status" class="auth-status">Select one property to prepare the report.</p>
+              <div id="guests-bi-ine-report-values"></div>
+            </section>
             <div class="guests-bi-line-card">
               <div class="bar">
                 <h3>Residentes em Portugal</h3>
