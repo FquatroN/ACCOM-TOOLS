@@ -3092,7 +3092,10 @@ function bindEvents() {
   els.biSettingsIneFields?.addEventListener("input", onBiSettingsIneInput);
   document.getElementById('ine-payroll-preview')?.addEventListener('click', previewInePayroll);
   document.getElementById('ine-payroll-confirm')?.addEventListener('click', confirmInePayroll);
-  document.getElementById('ine-payroll-file')?.addEventListener('change', () => { inePayrollPreview = null; inePayrollPreviewSequence++; document.getElementById('ine-payroll-confirm').hidden = true; document.getElementById('ine-payroll-preview-rows').innerHTML = ''; });
+  document.getElementById('ine-payroll-file')?.addEventListener('change', (event) => selectInePayrollFile(event.target.files[0] || null));
+  document.getElementById('ine-payroll-dropzone')?.addEventListener('dragover', (event) => { event.preventDefault(); event.currentTarget.classList.add('drag-over'); });
+  document.getElementById('ine-payroll-dropzone')?.addEventListener('dragleave', (event) => event.currentTarget.classList.remove('drag-over'));
+  document.getElementById('ine-payroll-dropzone')?.addEventListener('drop', onInePayrollDrop);
   els.biSettingsAddSaleCategory?.addEventListener("click", addBiSettingsSaleCategoryRow);
   els.biSettingsAddFdmAccountCategory?.addEventListener("click", addBiSettingsFdmAccountCategoryRow);
   els.biSettingsSaleCategoriesBody?.addEventListener("input", onBiSettingsInput);
@@ -20859,6 +20862,28 @@ function onBiSettingsIneInput(event) {
 
 let inePayrollPreview = null;
 let inePayrollPreviewSequence = 0;
+let inePayrollFile = null;
+function selectInePayrollFile(file) {
+  inePayrollPreview = null;
+  inePayrollPreviewSequence++;
+  inePayrollFile = file;
+  document.getElementById('ine-payroll-confirm').hidden = true;
+  document.getElementById('ine-payroll-preview-rows').innerHTML = '';
+  document.getElementById('ine-payroll-file-name').textContent = file?.name || 'No file selected';
+  setBiSettingsStatus('');
+}
+function onInePayrollDrop(event) {
+  event.preventDefault();
+  event.currentTarget.classList.remove('drag-over');
+  const files = event.dataTransfer?.files;
+  document.getElementById('ine-payroll-file').value = '';
+  if (!files || files.length !== 1 || !/\.xlsx?$/i.test(files[0].name)) {
+    selectInePayrollFile(null);
+    setBiSettingsStatus('Drop one Excel workbook (.xlsx or .xls).', 'error');
+    return;
+  }
+  selectInePayrollFile(files[0]);
+}
 async function previewInePayroll() {
   const request = ++inePayrollPreviewSequence;
   const output = document.getElementById('ine-payroll-preview-rows');
@@ -20866,7 +20891,7 @@ async function previewInePayroll() {
   inePayrollPreview = null;
   confirmButton.hidden = true;
   try {
-    const file = document.getElementById('ine-payroll-file').files[0];
+    const file = inePayrollFile;
     if (!file || !window.XLSX || !window.InePayroll) throw new Error('Choose a payroll workbook first.');
     const workbook = XLSX.read(await file.arrayBuffer(), {type:'array', cellDates:true});
     const sheet = workbook.Sheets.Folha1;

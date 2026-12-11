@@ -2637,7 +2637,12 @@
                   <div id="bi-settings-ine-fields"></div>
                   <h4>Monthly payroll aggregates</h4>
                   <p class="field-hint">Import the accounting workbook. Only monthly totals are stored; blanks stay missing.</p>
-                  <input id="ine-payroll-file" type="file" accept=".xlsx,.xls" />
+                  <div id="ine-payroll-dropzone" class="file-dropzone" aria-label="Drop monthly payroll workbook here">
+                    <strong>Drop payroll workbook here</strong>
+                    <span>or choose an Excel file below</span>
+                    <small id="ine-payroll-file-name">No file selected</small>
+                  </div>
+                  <input id="ine-payroll-file" type="file" accept=".xlsx,.xls" aria-label="Choose payroll workbook" />
                   <button id="ine-payroll-preview" type="button" class="ghost">Preview import</button>
                   <div id="ine-payroll-preview-rows"></div>
                   <button id="ine-payroll-confirm" type="button" hidden>Confirm import</button>
