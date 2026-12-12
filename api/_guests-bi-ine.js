@@ -34,7 +34,7 @@ function buildIneReportValues({settings, month, property, openingDays, accommoda
   const remuneration = allocated(payroll?.remuneration), charges = allocated(payroll?.charges), other = allocated(payroll?.other);
   return { propertySettings: settings.properties[property], openingDays: chosenDays, accommodation, drinks,
     revenueTotal: accommodation == null || drinks == null ? null : accommodation + drinks,
-    payroll: { remuneration, charges, other, total: [remuneration, charges, other].some((v) => v == null) ? null : remuneration + charges + other } };
+    payroll: { remuneration, charges, other, total: [remuneration, charges, other].every((v) => v == null) ? null : (remuneration ?? 0) + (charges ?? 0) + (other ?? 0) } };
 }
 
 module.exports = { sanitizeIneSettings, validateIneSettings, buildIneReportValues };

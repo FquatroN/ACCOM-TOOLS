@@ -15,6 +15,7 @@ test('report displays euro amounts rounded to whole euros and missing values as 
   assert.match(output.innerHTML,/Accommodation \(ex VAT\): 1[.,\s\u00a0]?235/);
   assert.match(output.innerHTML,/Remuneration: 14[.,\s\u00a0]615/);
   assert.match(output.innerHTML,/Other personnel costs: Missing/);
+  assert.match(output.innerHTML,/Total \(partial\): 17[.,\s\u00a0]665/);
   assert.match(output.innerHTML,/Individual beds: 83 · Double beds: 4 · Rooms used: 21/);
   assert.doesNotMatch(output.innerHTML,/14614\.805|1234\.56/);
 });

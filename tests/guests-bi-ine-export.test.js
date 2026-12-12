@@ -8,7 +8,19 @@ test('builds two numeric sheets and guards missing totals', () => {
   assert.equal(sheets['reditos e remun'][21][1],14614.805);
   assert.equal(sheets['reditos e remun'][23][1],null);
   assert.match(sheets['reditos e remun'][20][1].f,/COUNT/);
+  assert.equal(sheets['reditos e remun'][20][1].v,17664.74);
+  assert.match(sheets['reditos e remun'][20][1].f,/COUNT\(B22:B24\)>0/);
+  assert.equal(sheets['reditos e remun'][20][0].v,'Total (parcial)');
+  assert.match(sheets['reditos e remun'][20][0].f,/COUNT\(B22:B24\)/);
   assert.equal(sheets.Paises[3][1],2);
+});
+test('all missing payroll values leave the total blank while explicit zero yields zero', () => {
+  const report = {month:'2026-10',ha:'H',openingDays:31,propertySettings:{},accommodation:100,drinks:0,payroll:{remuneration:null,charges:null,other:null}};
+  let sheet = buildIneWorkbookData(report,{summaryRows:[],detailRows:[]})['reditos e remun'];
+  assert.equal(sheet[20][1].v,'');
+  report.payroll.other = 0;
+  sheet = buildIneWorkbookData(report,{summaryRows:[],detailRows:[]})['reditos e remun'];
+  assert.equal(sheet[20][1].v,0);
 });
 test('places report fields and country groups like the supplied workbook', () => {
   const sheets = buildIneWorkbookData({month:'2026-10',ha:'H',openingDays:31,propertySettings:{establishmentId:'5084598930001',cae:'55204',roomsAvailable:'21',individualBeds:'83',roomsUsed:'21',personnel:'12'},accommodation:100,drinks:0,payroll:{remuneration:0,charges:0,other:0}}, {summaryRows:[{rowLabel:'Portuguese',guestsEntered:1},{rowLabel:'Foreign',guestsEntered:2}],detailRows:[{rowLabel:'Spain',guestsEntered:3}]});

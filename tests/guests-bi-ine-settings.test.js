@@ -29,7 +29,7 @@ test('report applies VAT, half-cent payroll, leap month and explicit zero days',
   const h = buildIneReportValues(args);
   assert.equal(h.openingDays,29); assert.equal(h.accommodation,100); assert.equal(h.drinks,100);
   assert.equal(h.payroll.remuneration,14614.805); assert.equal(h.payroll.charges,3049.935);
-  assert.equal(h.payroll.other,null); assert.equal(h.payroll.total,null);
+  assert.equal(h.payroll.other,null); assert.equal(h.payroll.total,17664.74);
   const a = buildIneReportValues({...args,property:'A',openingDays:0,drinksGross:null,payroll:{remuneration:0,charges:0,other:0}});
   assert.equal(a.openingDays,0); assert.equal(a.drinks,0); assert.equal(a.payroll.total,0); assert.equal(a.propertySettings.roomsAvailable,4);
 });
