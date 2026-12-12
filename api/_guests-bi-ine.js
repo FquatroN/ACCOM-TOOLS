@@ -1,4 +1,4 @@
-const PROPERTY_FIELDS = ['establishmentId', 'cae', 'activity', 'category', 'noGuestMovement', 'seasonalOperation', 'roomsAvailable', 'individualBeds', 'roomsUsed', 'personnel'];
+const PROPERTY_FIELDS = ['establishmentId', 'cae', 'activity', 'category', 'noGuestMovement', 'seasonalOperation', 'roomsAvailable', 'individualBeds', 'doubleBeds', 'roomsUsed', 'personnel'];
 
 function sanitizeIneSettings(source = {}) {
   const properties = {};
@@ -13,7 +13,7 @@ function validateIneSettings(settings) {
   const { H, A } = settings.payrollAllocation;
   if ([H, A].some((value) => value === '' || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 100) || Math.abs(Number(H) + Number(A) - 100) > 1e-8) throw new Error('Payroll allocation must add up to 100%.');
   for (const property of Object.values(settings.properties)) {
-    for (const field of ['roomsAvailable', 'individualBeds', 'roomsUsed', 'personnel']) {
+    for (const field of ['roomsAvailable', 'individualBeds', 'doubleBeds', 'roomsUsed', 'personnel']) {
       const value = property[field];
       if (value !== null && value !== '' && (!Number.isInteger(Number(value)) || Number(value) < 0)) throw new Error(`${field} must be a non-negative integer.`);
     }

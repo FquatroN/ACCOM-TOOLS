@@ -11,6 +11,13 @@ test('settings preserve separate properties and existing BI configuration', () =
   assert.deepEqual(result.ine.payrollAllocation, {H:50,A:50});
 });
 
+test('double beds are saved per property and must be a non-negative integer', () => {
+  const settings = sanitizeBiSettings({ine:{properties:{H:{doubleBeds:3},A:{doubleBeds:0}}}});
+  assert.equal(settings.ine.properties.H.doubleBeds,3);
+  assert.equal(settings.ine.properties.A.doubleBeds,0);
+  assert.throws(() => validateIneSettings(sanitizeIneSettings({properties:{H:{doubleBeds:-1}}})), /doubleBeds/);
+});
+
 test('allocation must add to 100 and invalid values are rejected', () => {
   assert.doesNotThrow(() => validateIneSettings(sanitizeIneSettings({payrollAllocation:{H:50,A:50}})));
   assert.throws(() => validateIneSettings(sanitizeIneSettings({payrollAllocation:{H:60,A:50}})), /100/);

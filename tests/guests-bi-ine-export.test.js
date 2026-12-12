@@ -18,3 +18,12 @@ test('places report fields and country groups like the supplied workbook', () =>
   assert.equal(sheet[16][1].v,100); assert.equal(sheet[20][1].v,0);
   assert.equal(sheets.Paises[4][0],'Paises'); assert.equal(sheets.Paises[5][0],'Spain');
 });
+
+test('double beds follow individual beds without shifting revenue formulas', () => {
+  const report = {month:'2026-10',ha:'H',openingDays:31,propertySettings:{individualBeds:83,doubleBeds:4,roomsUsed:21},accommodation:100,drinks:0,payroll:{remuneration:0,charges:0,other:0}};
+  const sheet = buildIneWorkbookData(report,{summaryRows:[],detailRows:[]})['reditos e remun'];
+  assert.equal(sheet[10][1],83);
+  assert.equal(sheet[11][1],4);
+  assert.equal(sheet[12][1],21);
+  assert.match(sheet[16][1].f,/B18:B19/);
+});
