@@ -6,6 +6,7 @@ const {
   sanitizeEntry,
   sendError,
 } = require("./_supabase");
+const { parseCommunicationsSearch } = require('./_communications-search');
 
 function disallowMethod(res) {
   res.status(405).json({ error: "Method not allowed." });
@@ -28,6 +29,18 @@ module.exports = async function handler(req, res) {
     const { user } = await requireFeature(req, "app", "communications");
 
     if (req.method === "GET") {
+      if (cleanText(req.query?.id)) {
+        const row = await getExistingById(cleanText(req.query.id));
+        res.status(200).json({rows:row ? [row] : []});
+        return;
+      }
+      if (req.query?.paged === '1') {
+        const params = parseCommunicationsSearch(req.query);
+        const rows = await restQuery('rpc/search_communications', {method:'POST',body:params});
+        const safeRows = Array.isArray(rows) ? rows : [];
+        res.status(200).json({rows:safeRows.slice(0,100),hasMore:safeRows.length > 100});
+        return;
+      }
       const rows = await restQuery(
         "communications?select=id,date,time,person,status,category,message,created_at,updated_at&order=date.desc,time.desc",
         { method: "GET" }

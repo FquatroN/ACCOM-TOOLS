@@ -2201,6 +2201,7 @@ const els = {
   count: document.getElementById("count"),
   search: document.getElementById("communications-search"),
   showActive: document.getElementById("show-active"),
+  communicationsLoadMore: document.getElementById("communications-load-more"),
   groupCommunications: document.getElementById("communications-group"),
   statusFilter: document.getElementById("status-filter"),
   categoryFilter: document.getElementById("category-filter"),
@@ -3343,18 +3344,17 @@ function bindEvents() {
   els.lostFoundMobileCards?.addEventListener("change", onLostFoundStatusToggle);
   els.tableHead.addEventListener("click", onSortToggle);
   els.resetSort.addEventListener("click", () => {
+    if (state.editingId) { setDbStatus('Finish or cancel the current edit to apply sorting.'); return; }
     resetSortDefault();
-    render();
+    loadEntries({ silent: true }).then(render);
     showToast("Default sort applied: Date/Time newest first.", "info");
   });
-  [els.search, els.showActive, els.groupCommunications, els.statusFilter, els.categoryFilter, els.fromDate, els.toDate].forEach((el) =>
-    el.addEventListener("input", render)
-  );
+  [els.search, els.showActive, els.statusFilter, els.categoryFilter, els.fromDate, els.toDate].forEach((el) => el.addEventListener('input', () => onCommunicationsFilterChange(el === els.search)));
+  els.groupCommunications.addEventListener('change', render);
+  els.communicationsLoadMore?.addEventListener('click', () => loadEntries({silent:true,append:true}).then(render));
   ["focus", "pointerdown", "touchstart"].forEach((eventName) => {
     els.search?.addEventListener(eventName, releaseCommunicationsSearchGuard, { passive: true });
   });
-  els.showActive.addEventListener("change", render);
-  els.groupCommunications.addEventListener("change", render);
   [
     els.lostFoundOnlyOpen,
     els.lostFoundFilterNumber,
@@ -4079,6 +4079,7 @@ async function refreshCurrentViewData(reason = "timer") {
   state.autoRefreshRunning = true;
   try {
     if (state.currentView === "communications" && canApp("communications")) {
+      if (state.entries.length > 100 || state.communicationsSearchPending) return;
       await loadEntries({ silent: true });
       state.communicationsLoaded = true;
       render();
@@ -6964,10 +6965,27 @@ async function saveGroupSettings() {
   }
 }
 
-async function loadEntries({ silent = false } = {}) {
+let communicationsRequestSequence = 0;
+let communicationsSearchTimer = null;
+function onCommunicationsFilterChange(debounce = false) {
+  clearTimeout(communicationsSearchTimer);
+  communicationsRequestSequence++;
+  if (state.editingId) { setDbStatus('Finish or cancel the current edit to apply the search.'); return; }
+  state.communicationsSearchPending = true;
+  setDbStatus('Searching communications…');
+  const search = () => loadEntries({silent:true}).then(render);
+  if (debounce) communicationsSearchTimer = setTimeout(search, 300);
+  else search();
+}
+async function loadEntries({ silent = false, append = false } = {}) {
+  const request = ++communicationsRequestSequence;
+  state.communicationsSearchPending = true;
+  const params = new URLSearchParams({paged:'1',q:clean(els.search.value),active:els.showActive.checked ? '1' : '0',status:clean(els.statusFilter.value),category:clean(els.categoryFilter.value),from:clean(els.fromDate.value),to:clean(els.toDate.value),sort:state.sort.key,dir:state.sort.dir,offset:String(append ? state.entries.length : 0)});
+  if (els.communicationsLoadMore) els.communicationsLoadMore.disabled = true;
   try {
-    const result = await api("/api/communications");
-    state.entries = (result.rows || []).map((row) => ({
+    const result = await api(`/api/communications?${params}`);
+    if (request !== communicationsRequestSequence) return;
+    const rows = (result.rows || []).map((row) => ({
       id: row.id,
       date: normalizeDate(clean(row.date)),
       time: normalizeTime(clean(row.time)),
@@ -6978,10 +6996,26 @@ async function loadEntries({ silent = false } = {}) {
       createdAt: clean(row.created_at),
       updatedAt: clean(row.updated_at),
     }));
-    if (!silent) setDbStatus(`Loaded ${state.entries.length} records.`);
+    state.entries = append ? [...state.entries, ...rows] : rows;
+    state.communicationsSearchError = false;
+    state.communicationsHasMore = !!result.hasMore;
+    if (els.communicationsLoadMore) els.communicationsLoadMore.hidden = !state.communicationsHasMore;
+    setDbStatus(state.communicationsHasMore ? `Loaded ${state.entries.length} records. More matches available.` : `Loaded ${state.entries.length} records.`);
   } catch (e) {
+    if (request !== communicationsRequestSequence) return;
+    if (!append) {
+      state.entries = [];
+      state.communicationsHasMore = false;
+      if (els.communicationsLoadMore) els.communicationsLoadMore.hidden = true;
+    }
+    state.communicationsSearchError = true;
     setDbStatus(`DB error: ${e.message}`);
     showToast(`DB error: ${e.message}`, "error");
+  } finally {
+    if (request === communicationsRequestSequence) {
+      state.communicationsSearchPending = false;
+      if (els.communicationsLoadMore) els.communicationsLoadMore.disabled = false;
+    }
   }
 }
 
@@ -7384,24 +7418,34 @@ async function onRowAction(event) {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
   const action = button.dataset.action;
+  if (state.communicationsSearchPending) { showToast('Wait for the communications search to finish.', 'info'); return; }
   if (action === "save-inline") return saveNew();
   if (action === "cancel-edit") {
     state.editingId = null;
     state.editDraft = null;
     showToast("Edit canceled.", "info");
+    await loadEntries({silent:true});
     return render();
   }
   if (action === "save-edit") return saveEdit(button.dataset.id);
   const id = button.dataset.id;
   if (action === "edit") {
-    await loadEntries({ silent: true });
-    state.communicationsLoaded = true;
-    const latestEntry = state.entries.find((x) => x.id === id);
+    clearTimeout(communicationsSearchTimer);
+    const editRequest = ++communicationsRequestSequence;
+    state.communicationsSearchPending = false;
+    let result;
+    try { result = await api(`/api/communications?id=${encodeURIComponent(id)}`); }
+    catch (error) { showToast(`Could not load communication: ${error.message}`, 'error'); return; }
+    if (editRequest !== communicationsRequestSequence) return;
+    const row = result.rows?.[0];
+    const latestEntry = row ? {id:row.id,date:normalizeDate(clean(row.date)),time:normalizeTime(clean(row.time)),person:clean(row.person),status:normalizeStatusUi(row.status),category:normalizeCategory(row.category),message:clean(row.message),createdAt:clean(row.created_at),updatedAt:clean(row.updated_at)} : null;
     if (!latestEntry) {
       render();
       showToast("This communication is no longer available.", "error");
       return;
     }
+    const index = state.entries.findIndex((entry) => entry.id === id);
+    if (index >= 0) state.entries[index] = latestEntry;
     state.editingId = id;
     state.editDraft = { person: latestEntry.person, status: latestEntry.status, category: latestEntry.category, message: latestEntry.message };
     return render();
@@ -7419,6 +7463,7 @@ async function onRowAction(event) {
         state.editDraft = null;
       }
       queuePendingDelete(entry, deletedIndex);
+      await loadEntries({silent:true});
       render();
       showToast("Record deleted.", "success", {
         actionLabel: "Undo",
@@ -7437,6 +7482,7 @@ async function onRowAction(event) {
 async function onRowStatusToggle(event) {
   const input = event.target;
   if (!input.matches('input[data-action="toggle-status"]')) return;
+  if (state.communicationsSearchPending) { input.checked = !input.checked; showToast('Wait for the communications search to finish.', 'info'); return; }
 
   const id = clean(input.dataset.id);
   const entry = state.entries.find((x) => x.id === id);
@@ -7454,8 +7500,7 @@ async function onRowStatusToggle(event) {
         message: entry.message,
       },
     });
-    entry.status = nextStatus;
-    entry.updatedAt = new Date().toISOString();
+    await loadEntries({silent:true});
     render();
     showToast(`Status changed to ${nextStatus}.`, "success");
   } catch (error) {
@@ -7764,7 +7809,7 @@ function getFilteredEntries() {
       (!from || e.date >= from) &&
       (!to || e.date <= to);
   });
-  return sortEntries(filtered);
+  return filtered;
 }
 
 function isCommunicationsGroupingEnabled() {
@@ -7830,6 +7875,7 @@ function entryDateTimeForSort(entry) {
 }
 
 function onSortToggle(event) {
+  if (state.editingId) { setDbStatus('Finish or cancel the current edit to apply sorting.'); return; }
   const button = event.target.closest("button[data-sort]");
   if (!button) return;
   const key = clean(button.dataset.sort);
@@ -7840,7 +7886,7 @@ function onSortToggle(event) {
     state.sort.key = key;
     state.sort.dir = key === "date" ? "desc" : "asc";
   }
-  render();
+  loadEntries({silent:true}).then(render);
 }
 
 function resetSortDefault() {
@@ -7859,7 +7905,7 @@ function onRowKeydown(event) {
     state.editingId = null;
     state.editDraft = null;
     showToast("Edit canceled.", "info");
-    render();
+    loadEntries({silent:true}).then(render);
     return;
   }
 
@@ -29494,8 +29540,10 @@ function render() {
     }
     return;
   }
+  [els.search, els.showActive, els.groupCommunications, els.statusFilter, els.categoryFilter, els.fromDate, els.toDate, els.resetSort].filter(Boolean).forEach((element) => { element.disabled = !!state.editingId; });
+  if (els.communicationsLoadMore) els.communicationsLoadMore.disabled = !!state.editingId || !!state.communicationsSearchPending;
   const rows = getFilteredEntries();
-  els.count.textContent = `${rows.length} record${rows.length === 1 ? "" : "s"}`;
+  els.count.textContent = `${rows.length} record${rows.length === 1 ? "" : "s"}${state.communicationsHasMore ? ' loaded (more available)' : ''}`;
   els.rows.innerHTML = "";
   if (els.communicationsMobileCards) els.communicationsMobileCards.innerHTML = "";
   els.rows.appendChild(buildInlineRow());
@@ -29973,6 +30021,9 @@ function parseSheetRows(rows) {
 }
 
 function exportToCsv() {
+  if (state.communicationsSearchPending) return showToast('Wait for the communications search to finish before exporting.', 'error');
+  if (state.communicationsSearchError) return showToast('Retry the communications search before exporting.', 'error');
+  if (state.communicationsHasMore) return showToast('Load all matching communications before exporting.', 'error');
   const header = ["Data", "Hora", "Pessoa", "Status", "Category", "O que aconteceu?"];
   const lines = getFilteredEntries().map((e) => [e.date, e.time, e.person, e.status, e.category, e.message]);
   downloadCsv("communications_log.csv", [header, ...lines]);
