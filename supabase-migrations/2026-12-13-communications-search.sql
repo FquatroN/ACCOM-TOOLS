@@ -5,7 +5,7 @@ create or replace function public.search_communications(
   p_sort text default 'date', p_dir text default 'desc', p_offset integer default 0,
   p_limit integer default 101
 )
-returns table(id uuid, date date, time time without time zone, person text, status text,
+returns table(id uuid, date date, "time" time without time zone, person text, status text,
   category text, message text, created_at timestamptz, updated_at timestamptz)
 language sql stable security invoker set search_path = public, pg_temp as $$
 with configured as (
