@@ -27909,7 +27909,7 @@ async function exportGuestsBiIneToExcel() {
     const workbook = XLSX.utils.book_new();
     Object.entries(sheets).forEach(([name, rows]) => {
       const sheet = XLSX.utils.aoa_to_sheet(rows);
-      if (name === 'reditos e remun') IneWorkbook.formatIneFinancialSheet(sheet);
+      IneWorkbook.formatIneWorkbookSheet(name, sheet);
       XLSX.utils.book_append_sheet(workbook, sheet, name);
     });
     XLSX.writeFile(workbook, `${month.replace('-', '')}-${ha}.xlsx`);

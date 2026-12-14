@@ -38,5 +38,16 @@
     }
     return sheet;
   }
-  return {reportValues,buildIneWorkbookData,formatIneFinancialSheet};
+  function formatIneWorkbookSheet(name, sheet) {
+    if (name === 'Paises') {
+      sheet['!cols'] = [{wch:36}, {wch:38}, {wch:38}, {wch:27}];
+      sheet['!rows'] = [{hpt:24}, {}, {}, {}, {hpt:22}];
+    } else if (name === 'reditos e remun') {
+      sheet['!cols'] = [{wch:88}, {wch:20}];
+      sheet['!rows'] = Array.from({length:21}, (_, i) => [8, 15, 20].includes(i) ? {hpt:22} : {});
+      formatIneFinancialSheet(sheet);
+    }
+    return sheet;
+  }
+  return {reportValues,buildIneWorkbookData,formatIneFinancialSheet,formatIneWorkbookSheet};
 });
