@@ -24186,7 +24186,12 @@ function renderFinancialReconciliationCurrent() {
   const completion = financialReconciliationCompletionPresentation(difference, workspace.items.length, completionDraft);
   const items = workspace.items.map((item) => {
     const details = financialReconciliationItemDetails(item);
-    return `<li><span>${escape(financialReconciliationSourceLabel(item.source_type))}</span><strong>${escape(formatMoney(Number(item.amount_snapshot || 0)))}</strong>${complete ? "" : `<button type="button" class="ghost" data-financial-reconciliation-remove data-source-type="${escape(item.source_type)}" data-source-id="${escape(item.source_id)}">Remove</button>`}${details ? `<small class="financial-reconciliation-item-details">${escape(details)}</small>` : ""}</li>`;
+    const sourceLabel = escape(financialReconciliationSourceLabel(item.source_type));
+    const sourceId = clean(item.source_id);
+    const source = item.source_type === "financial_documents" && sourceId && canAppFinancialDocs()
+      ? `<button type="button" class="financial-reconciliation-description-link" data-financial-reconciliation-open-financial-doc="${escape(sourceId)}">${sourceLabel}</button>`
+      : `<span>${sourceLabel}</span>`;
+    return `<li>${source}<strong>${escape(formatMoney(Number(item.amount_snapshot || 0)))}</strong>${complete ? "" : `<button type="button" class="ghost" data-financial-reconciliation-remove data-source-type="${escape(item.source_type)}" data-source-id="${escape(item.source_id)}">Remove</button>`}${details ? `<small class="financial-reconciliation-item-details">${escape(details)}</small>` : ""}</li>`;
   }).join("") || "<li>No locked records.</li>";
   const audit = workspace.audit.slice(-6).map((entry) => {
     const comment = clean(entry.comment);
@@ -24462,6 +24467,12 @@ function onFinancialReconciliationStartClick() {
 
 function onFinancialReconciliationCurrentClick(event) {
   const target = event.target instanceof HTMLElement ? event.target : null;
+  const financialDocumentLink = target?.closest("[data-financial-reconciliation-open-financial-doc]");
+  if (financialDocumentLink) {
+    const id = clean(financialDocumentLink.dataset.financialReconciliationOpenFinancialDoc);
+    if (id && canAppFinancialDocs()) openFinancialDocModal(id, { origin: "financial-reconciliation" });
+    return;
+  }
   const remove = target?.closest("[data-financial-reconciliation-remove]");
   if (remove) {
     const reconciliation = financialReconciliationActiveRecord();

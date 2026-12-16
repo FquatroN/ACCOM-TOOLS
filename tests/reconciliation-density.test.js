@@ -78,7 +78,7 @@ function renderCurrentSummary({ status, difference, items, origin, automaticTrig
     "financialReconciliationDifference", "clean", "financialReconciliationCompletionDraft",
     "financialReconciliationCompletionPresentation", "financialReconciliationItemDetails", "escape",
     "financialReconciliationSourceLabel", "formatMoney", "formatDateTimeShort",
-    "financialReconciliationStatusMarkup", "financialReconciliationSummaryMarkup", "els", "financialReconciliationOriginMarkup", "financialReconciliationAutomaticAuditMarkup",
+    "financialReconciliationStatusMarkup", "financialReconciliationSummaryMarkup", "els", "financialReconciliationOriginMarkup", "financialReconciliationAutomaticAuditMarkup", "canAppFinancialDocs",
     `${appFunctionSource("renderFinancialReconciliationCurrent")}\nreturn renderFinancialReconciliationCurrent;`,
   )(
     () => current,
@@ -98,6 +98,7 @@ function renderCurrentSummary({ status, difference, items, origin, automaticTrig
     els,
     (value) => `<span class="origin">${value.origin === "automatic" ? "Automatic" : "User"}</span>`,
     (entry) => entry.action === "automatic_complete" ? '<details data-automatic-audit-evidence></details>' : "",
+    () => true,
   );
   render();
   return els.financialReconciliationCurrent.innerHTML;

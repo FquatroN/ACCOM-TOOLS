@@ -78,6 +78,43 @@ function renderCandidates({ sourceType = "financial_documents", canOpenFinancial
   return els.financialReconciliationRows.innerHTML;
 }
 
+function renderLockedItems(canOpenFinancialDocs) {
+  const items = [
+    { source_type: 'financial_documents', source_id: 'doc-42', description: 'Invoice', amount_snapshot: 20 },
+    { source_type: 'import_cgd_extrato_ordem', source_id: 'bank-1', description: 'Bank entry', amount_snapshot: -20 },
+  ];
+  const current = { workspace: { items, audit: [] } };
+  const els = { financialReconciliationCurrent: { innerHTML: '' } };
+  const render = new Function('financialReconciliationState','financialReconciliationActiveRecord','financialReconciliationDifference','financialReconciliationSummaryMarkup','financialReconciliationOriginMarkup','clean','financialReconciliationCompletionDraft','financialReconciliationCompletionPresentation','financialReconciliationItemDetails','financialReconciliationSourceLabel','escape','formatMoney','canAppFinancialDocs','els',
+    `${appFunctionSource('renderFinancialReconciliationCurrent')}\nreturn renderFinancialReconciliationCurrent;`)(
+    () => current, () => ({ id:'rec-1',status:'complete' }), () => 0, () => '', () => '',
+    (v) => String(v ?? '').trim(), () => '', () => ({}), (item) => item.description,
+    (value) => value, (value) => String(value), String, () => canOpenFinancialDocs, els,
+  );
+  render();
+  return els.financialReconciliationCurrent.innerHTML;
+}
+
+test('locked Financial Documents expose a detail button only with permission', () => {
+  assert.match(renderLockedItems(true), /data-financial-reconciliation-open-financial-doc="doc-42"/);
+  assert.doesNotMatch(renderLockedItems(true), /data-financial-reconciliation-open-financial-doc="bank-1"/);
+  assert.doesNotMatch(renderLockedItems(false), /data-financial-reconciliation-open-financial-doc/);
+});
+
+test('clicking the locked Financial Document opens that document in the shared popup', () => {
+  class Element { constructor(dataset) { this.dataset = dataset; } closest(selector) { return selector === '[data-financial-reconciliation-open-financial-doc]' ? this : null; } }
+  const opened = [];
+  let allowed = true;
+  const click = new Function('HTMLElement','clean','canAppFinancialDocs','openFinancialDocModal','financialReconciliationActiveRecord','runFinancialReconciliationAction','completeFinancialReconciliation',
+    `${appFunctionSource('onFinancialReconciliationCurrentClick')}\nreturn onFinancialReconciliationCurrentClick;`)(
+    Element, (v) => String(v ?? '').trim(), () => allowed, (id, opts) => opened.push({id,opts}), () => null, () => {}, () => {},
+  );
+  click({target:new Element({financialReconciliationOpenFinancialDoc:'doc-42'})});
+  allowed = false;
+  click({target:new Element({financialReconciliationOpenFinancialDoc:'doc-99'})});
+  assert.deepEqual(opened, [{id:'doc-42',opts:{origin:'financial-reconciliation'}}]);
+});
+
 test("Financial Document candidates expose an escaped description link only to authorized users", () => {
   const authorized = renderCandidates();
   assert.match(authorized, /data-financial-reconciliation-open-financial-doc="doc-1&quot; onclick=&quot;unsafe"/);
