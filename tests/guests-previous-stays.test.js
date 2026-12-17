@@ -35,7 +35,7 @@ test('previous-stay text is shown below the guest name only when history exists'
   const end=source.indexOf('\nfunction ',start+1);
   const context={state:{guestsPreviousStays:{[id]:{count:2,lastCheckout:'2026-01-03'}}},clean:v=>String(v ?? '').trim(),escape:v=>String(v),formatDateOnly:v=>v};
   vm.createContext(context);vm.runInContext(source.slice(start,end),context);
-  assert.match(context.guestPreviousStayMarkup({id}),/Previous stays: 2.*2026-01-03/);
+  assert.match(context.guestPreviousStayMarkup({id}),/Prev\.Stays: 2 · Last CO: 2026-01-03/);
   assert.equal(context.guestPreviousStayMarkup({id:'missing'}),'');
 });
 test('a late history response cannot overwrite a newer guest list',async()=>{

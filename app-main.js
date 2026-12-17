@@ -14980,7 +14980,7 @@ function guestPreviousStayMarkup(record) {
   const count = Number(history?.count);
   const checkout = clean(history?.lastCheckout);
   if (!Number.isInteger(count) || count < 1 || !checkout) return '';
-  return `<small class="guest-previous-stay">Previous stays: ${escape(count)} · Last check-out: ${escape(formatDateOnly(checkout))}</small>`;
+  return `<small class="guest-previous-stay">Prev.Stays: ${escape(count)} · Last CO: ${escape(formatDateOnly(checkout))}</small>`;
 }
 
 function updateGuestPreviousStaysDisplay() {
