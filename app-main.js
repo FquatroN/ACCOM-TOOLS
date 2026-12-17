@@ -3,6 +3,9 @@ const REVIEW_LIST_PAGE_SIZE = 100;
 const REVIEW_FETCH_PAGE_SIZE = 1500;
 const AUTO_REFRESH_INTERVAL_MS = 6 * 60 * 1000;
 const AUTO_REFRESH_ON_FOCUS_AFTER_MS = 120 * 1000;
+let guestBlacklistLookupCache = null;
+const guestMetaCache = new WeakMap();
+let guestsRenderedMobileLayout = null;
 const REVIEW_ANALYSIS_COLORS = ["#0d6e6e", "#d97706", "#2563eb", "#b4235a", "#6d5dfc", "#16803a", "#7c3aed", "#c2410c"];
 const REVIEW_SUBSCORE_KEYS = ["staff", "cleanliness", "location", "facilities", "comfort", "value_for_money"];
 const DEFAULT_REVIEW_SOURCES = [
@@ -3560,6 +3563,7 @@ function bindEvents() {
   els.addProfile.addEventListener("click", createProfile);
   els.profilesBody.addEventListener("click", onProfileAction);
   window.addEventListener("resize", syncMobileNavLayout);
+  window.addEventListener("resize", onGuestsViewportChange);
 }
 
 async function initAuth() {
@@ -15331,14 +15335,14 @@ function guestBirthdayAlertClient(record, todayIso = lisbonTodayIsoClient()) {
   if (todayIso >= checkIn && todayIso <= checkOut && todayIso.slice(5) === birthdayMd) return "Birthday Today";
   const tomorrowIso = shiftGuestIsoClient(todayIso, 1);
   if (tomorrowIso && tomorrowIso >= checkIn && tomorrowIso <= checkOut && tomorrowIso.slice(5) === birthdayMd) return "Birthday Tomorrow";
-  const cursor = new Date(`${checkIn}T00:00:00`);
-  const limit = new Date(`${checkOut}T00:00:00`);
-  let guard = 0;
-  while (!Number.isNaN(cursor.getTime()) && !Number.isNaN(limit.getTime()) && cursor <= limit && guard < 400) {
-    const dateIso = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Lisbon", year: "numeric", month: "2-digit", day: "2-digit" }).format(cursor);
-    if (dateIso !== todayIso && dateIso !== tomorrowIso && dateIso.slice(5) === birthdayMd) return "Birthday During Stay";
-    cursor.setDate(cursor.getDate() + 1);
-    guard += 1;
+  const maximum = shiftGuestIsoClient(checkIn, 399);
+  if (!maximum || checkOut < checkIn) return "";
+  const end = checkOut < maximum ? checkOut : maximum;
+  for (let year = Number(checkIn.slice(0,4)); year <= Number(end.slice(0,4)); year++) {
+    const candidate = `${year}-${birthdayMd}`;
+    const date = new Date(`${candidate}T00:00:00Z`);
+    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0,10) !== candidate) continue;
+    if (candidate >= checkIn && candidate <= end && candidate !== todayIso && candidate !== tomorrowIso) return "Birthday During Stay";
   }
   return "";
 }
@@ -15360,8 +15364,7 @@ function isGuestInHouseOnClient(record, dateIso) {
   return checkIn <= target && (!checkOut || checkOut >= target);
 }
 
-function getGuestsTopAlertsSummaryMarkup() {
-  const rows = getFilteredGuestsRows();
+function getGuestsTopAlertsSummaryMarkup(rows = getFilteredGuestsRows()) {
   const todayIso = lisbonTodayIsoClient();
   const tomorrowIso = shiftGuestIsoClient(todayIso, 1);
   const birthdaysToday = rows.filter((row) => isGuestInHouseOnClient(row, todayIso) && guestBirthdayAlertClient(row, todayIso) === "Birthday Today").length;
@@ -15373,15 +15376,43 @@ function getGuestsTopAlertsSummaryMarkup() {
   return `${birthdayTodaySummary}; Birthdays tomorrow: ${birthdaysTomorrow}; Blacklists inhouse: ${blacklistsInHouse}`;
 }
 
+function guestBlacklistMatchIndexedClient(record) {
+  const list = state.guestsBlacklist;
+  if (!guestBlacklistLookupCache || guestBlacklistLookupCache.list !== list) {
+    const index = {list, docs:new Map(), names:new Map(), tokens:new Map()};
+    const add = (map, key, position) => {if (!key) return; if (!map.has(key)) map.set(key, []); map.get(key).push(position);};
+    list.forEach((item, position) => {
+      add(index.docs, normalizeGuestDocNumberClient(item.docNumber), position);
+      add(index.names, normalizeGuestNameMatchClient(item.name), position);
+      const birth = clean(item.birthDate);
+      if (birth) tokenizeGuestNameClient(item.name).forEach(token => add(index.tokens, JSON.stringify([birth, token]), position));
+    });
+    guestBlacklistLookupCache = index;
+  }
+  const index = guestBlacklistLookupCache, positions = new Set();
+  const include = (map, key) => (map.get(key) || []).forEach(position => positions.add(position));
+  include(index.docs, normalizeGuestDocNumberClient(record?.docNumber));
+  include(index.names, normalizeGuestNameMatchClient(record?.name));
+  const birth = clean(record?.birthDate);
+  if (birth) tokenizeGuestNameClient(record?.name).forEach(token => include(index.tokens, JSON.stringify([birth, token])));
+  for (const position of [...positions].sort((a,b) => a-b)) {
+    const item = list[position], reason = guestBlacklistReasonClient(record, item);
+    if (reason) return {item, reason};
+  }
+  return undefined;
+}
+
 function guestRowMetaClient(record) {
-  const blacklistMatch = state.guestsBlacklist
-    .map((item) => ({ item, reason: guestBlacklistReasonClient(record, item) }))
-    .find((match) => match.reason);
-  const birthdayAlert = guestBirthdayAlertClient(record);
-  const age = guestAgeClient(record.birthDate);
+  const today = lisbonTodayIsoClient();
+  const signature = JSON.stringify([record.name, record.docNumber, record.birthDate, record.checkIn, record.checkOut, record.ha, today]);
+  const cached = guestMetaCache.get(record);
+  if (cached && cached.signature === signature && cached.blacklist === state.guestsBlacklist) return cached.value;
+  const blacklistMatch = guestBlacklistMatchIndexedClient(record);
+  const birthdayAlert = guestBirthdayAlertClient(record, today);
+  const age = guestAgeClient(record.birthDate, today);
   const missingHa = !normalizeGuestHAClient(record?.ha);
   const missingCheckout = !clean(record?.checkOut);
-  return {
+  const value = {
     blacklistMatch,
     birthdayAlert,
     age,
@@ -15389,6 +15420,8 @@ function guestRowMetaClient(record) {
     missingCheckout,
     isBlacklisted: !!blacklistMatch,
   };
+  guestMetaCache.set(record, {signature, blacklist:state.guestsBlacklist, value});
+  return value;
 }
 
 function guestBlacklistTooltipClient(match) {
@@ -15841,12 +15874,10 @@ function rerenderGuestDisplayRow(id) {
   if (index === -1) return false;
   const record = rows[index];
   const nearbyRecord = findNearbyGuestCopySource(rows, index);
-  const nextTableRow = state.guestsEditingId === record.id ? buildGuestsEditableRow(record, nearbyRecord) : buildGuestsReadOnlyRow(record, nearbyRecord);
   const currentTableRow = els.guestsRows?.querySelector(`[data-guest-row-id="${CSS.escape(recordId)}"]`);
-  if (currentTableRow) currentTableRow.replaceWith(nextTableRow);
-  const nextMobileCard = state.guestsEditingId === record.id ? buildGuestsEditableCard(record) : buildGuestsReadOnlyCard(record);
+  if (currentTableRow) currentTableRow.replaceWith(state.guestsEditingId === record.id ? buildGuestsEditableRow(record, nearbyRecord) : buildGuestsReadOnlyRow(record, nearbyRecord));
   const currentMobileCard = els.guestsMobileCards?.querySelector(`[data-guest-row-id="${CSS.escape(recordId)}"]`);
-  if (currentMobileCard) currentMobileCard.replaceWith(nextMobileCard);
+  if (currentMobileCard) currentMobileCard.replaceWith(state.guestsEditingId === record.id ? buildGuestsEditableCard(record) : buildGuestsReadOnlyCard(record));
   return !!currentTableRow || !!currentMobileCard;
 }
 
@@ -16490,6 +16521,42 @@ function renderGuestsMobileCards(rows) {
   });
 }
 
+function isGuestsMobileLayout() {
+  return window.matchMedia('(max-width: 768px)').matches;
+}
+
+function onGuestsViewportChange() {
+  if (state.currentView !== 'guests' || state.guestsScreen !== 'list' || guestsRenderedMobileLayout === null || guestsRenderedMobileLayout === isGuestsMobileLayout()) return;
+  const active = document.activeElement;
+  const field = clean(active?.dataset?.guestsQuickInput), id = clean(active?.dataset?.id);
+  const pendingValue = field && id ? active.value : null;
+  renderGuests();
+  if (pendingValue !== null) {
+    const replacement = document.querySelector(`[data-guests-quick-input="${CSS.escape(field)}"][data-id="${CSS.escape(id)}"]`);
+    if (replacement) replacement.value = pendingValue;
+  }
+}
+
+function renderGuestsListLayout(rows) {
+  const mobile = isGuestsMobileLayout();
+  guestsRenderedMobileLayout = mobile;
+  if (els.guestsRows) els.guestsRows.innerHTML = '';
+  if (els.guestsMobileCards) els.guestsMobileCards.innerHTML = '';
+  if (mobile) { renderGuestsMobileCards(rows); return; }
+  if (!els.guestsRows) return;
+  els.guestsRows.appendChild(buildGuestsInlineRow());
+  if (!rows.length) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td colspan="12" class="empty">No guest records found.</td>';
+    els.guestsRows.appendChild(tr);
+    return;
+  }
+  rows.forEach((record,index) => {
+    const nearbyRecord = findNearbyGuestCopySource(rows,index);
+    els.guestsRows.appendChild(state.guestsEditingId === record.id ? buildGuestsEditableRow(record,nearbyRecord) : buildGuestsReadOnlyRow(record,nearbyRecord));
+  });
+}
+
 function renderGuestsBlacklistMobileCards(rows) {
   if (!els.guestsBlacklistMobileCards) return;
   els.guestsBlacklistMobileCards.innerHTML = "";
@@ -16573,7 +16640,7 @@ function renderGuests() {
   const descriptionRows = getFilteredGuestDescriptionRows();
   const blacklistRows = getFilteredGuestsBlacklistRows();
   if (els.guestsListAlertReason) els.guestsListAlertReason.textContent = shouldShowGuestsAlertClient() ? getGuestsAlertReasonText() : "";
-  if (els.guestsAlertSummary) els.guestsAlertSummary.innerHTML = getGuestsTopAlertsSummaryMarkup();
+  if (els.guestsAlertSummary) els.guestsAlertSummary.innerHTML = getGuestsTopAlertsSummaryMarkup(rows);
   const sendableCount = state.guestsRows.filter((row) => clean(row.sentStatus).toLowerCase() !== "sent" && clean(row.checkIn) && clean(row.checkIn) <= lisbonTodayIsoClient()).length;
   if (els.guestsSendPending) els.guestsSendPending.disabled = sendableCount === 0;
   if (els.guestsCount) els.guestsCount.textContent = `${rows.length} record${rows.length === 1 ? "" : "s"}`;
@@ -16610,20 +16677,7 @@ function renderGuests() {
     });
     return;
   }
-  if (els.guestsRows) els.guestsRows.innerHTML = "";
-  renderGuestsMobileCards(rows);
-  if (!els.guestsRows) return;
-  els.guestsRows.appendChild(buildGuestsInlineRow());
-  if (!rows.length) {
-    const tr = document.createElement("tr");
-    tr.innerHTML = '<td colspan="12" class="empty">No guest records found.</td>';
-    els.guestsRows.appendChild(tr);
-    return;
-  }
-  rows.forEach((record, index) => {
-    const nearbyRecord = findNearbyGuestCopySource(rows, index);
-    els.guestsRows.appendChild(state.guestsEditingId === record.id ? buildGuestsEditableRow(record, nearbyRecord) : buildGuestsReadOnlyRow(record, nearbyRecord));
-  });
+  renderGuestsListLayout(rows);
 }
 
 function hasGuestsDraft() {
