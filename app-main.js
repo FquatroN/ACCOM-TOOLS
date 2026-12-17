@@ -1322,7 +1322,7 @@ const state = {
   bankAccountsLoading: false,
   bankAccountsTruncated: false,
   bankAccountsSource: "cgd-extrato",
-  bankAccountsFilters: { dateFrom: "", dateTo: "", description: "" },
+  bankAccountsFilters: { dateFrom: "", dateTo: "", description: "", direction: "both" },
   bankAccountsDateSort: "desc",
   bankAccountsRequestToken: 0,
   bankAccountsSearchTimer: 0,
@@ -2100,6 +2100,7 @@ const els = {
   importDataRows: document.getElementById("import-data-rows"),
   importDataInput: document.getElementById("import-data-input"),
   bankAccountsSource: document.getElementById("bank-accounts-source"),
+  bankAccountsDirection: document.getElementById("bank-accounts-direction"),
   bankAccountsDateFrom: document.getElementById("bank-accounts-date-from"),
   bankAccountsDateTo: document.getElementById("bank-accounts-date-to"),
   bankAccountsDescription: document.getElementById("bank-accounts-description"),
@@ -2771,6 +2772,7 @@ function bindEvents() {
   els.navBankAccounts?.addEventListener("click", () => setView("bank-accounts"));
   els.navFdmAccounts?.addEventListener("click", () => setView("fdm-accounts"));
   els.bankAccountsSource?.addEventListener("change", onBankAccountsSourceChange);
+  els.bankAccountsDirection?.addEventListener("change", onBankAccountsFilterChange);
   els.bankAccountsDateFrom?.addEventListener("change", onBankAccountsFilterChange);
   els.bankAccountsDateTo?.addEventListener("change", onBankAccountsFilterChange);
   els.bankAccountsDescription?.addEventListener("input", onBankAccountsDescriptionInput);
@@ -21946,6 +21948,7 @@ function currentBankAccountsFilters() {
     dateFrom: clean(els.bankAccountsDateFrom?.value || state.bankAccountsFilters.dateFrom),
     dateTo: clean(els.bankAccountsDateTo?.value || state.bankAccountsFilters.dateTo),
     description: clean(els.bankAccountsDescription?.value || state.bankAccountsFilters.description),
+    direction: clean(els.bankAccountsDirection?.value || state.bankAccountsFilters.direction || "both"),
   };
 }
 
@@ -21958,6 +21961,7 @@ function buildBankAccountsRowsUrl() {
   if (filters.dateFrom) params.set("date_from", filters.dateFrom);
   if (filters.dateTo) params.set("date_to", filters.dateTo);
   if (filters.description) params.set("description", filters.description);
+  if (filters.direction !== "both") params.set("direction", filters.direction);
   return `/api/bank-accounts?${params.toString()}`;
 }
 
@@ -22080,6 +22084,7 @@ function renderBankAccounts() {
   const config = bankAccountsSourceConfig();
   const columns = config.columns;
   if (els.bankAccountsSource) els.bankAccountsSource.value = state.bankAccountsSource;
+  if (els.bankAccountsDirection) els.bankAccountsDirection.value = state.bankAccountsFilters.direction || "both";
   if (els.bankAccountsDateFrom) els.bankAccountsDateFrom.value = clean(state.bankAccountsFilters.dateFrom);
   if (els.bankAccountsDateTo) els.bankAccountsDateTo.value = clean(state.bankAccountsFilters.dateTo);
   if (els.bankAccountsDescription) els.bankAccountsDescription.value = clean(state.bankAccountsFilters.description);

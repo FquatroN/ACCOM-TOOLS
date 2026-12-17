@@ -11,7 +11,7 @@
       rel="stylesheet"
     />
     <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link rel="stylesheet" href="styles.css?v=20261127-night-report-columns" />
+    <link rel="stylesheet" href="styles.css?v=20261217-bank-direction" />
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script defer src="config.js"></script>
     <script defer src="auth-guard.js"></script>
@@ -20,7 +20,7 @@
     <script defer src="recent20.js?v=20260416-reviews-expedia"></script>
     <script defer src="ine-payroll.js"></script>
     <script defer src="ine-workbook.js?v=20261214-ine-layout"></script>
-    <script defer src="app-main.js?v=20261216-reconciliation-doc"></script>
+    <script defer src="app-main.js?v=20261217-bank-direction"></script>
   </head>
   <body style="visibility: hidden">
     <main id="app-shell" class="app-layout">
@@ -3962,6 +3962,14 @@
                 <select id="bank-accounts-source">
                   <option value="cgd-extrato">CGD Extrato</option>
                   <option value="cartao-credito">Cartao Credito</option>
+                </select>
+              </label>
+              <label>
+                Transaction type
+                <select id="bank-accounts-direction">
+                  <option value="both">Both</option>
+                  <option value="debit">Debits</option>
+                  <option value="credit">Credits</option>
                 </select>
               </label>
               <label>

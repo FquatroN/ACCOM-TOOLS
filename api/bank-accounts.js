@@ -8,6 +8,7 @@ const SOURCES = Object.freeze({
     reconciliationSourceType: "import_cgd_extrato_ordem",
     dateColumn: "data",
     descriptionColumn: "descritivo",
+    amountColumn: "montante",
     select: "id,data,data_valor,descritivo,montante,saldo",
   },
   "cartao-credito": {
@@ -15,6 +16,7 @@ const SOURCES = Object.freeze({
     reconciliationSourceType: "import_cgd_cartao_credito",
     dateColumn: "data",
     descriptionColumn: "descricao",
+    amountColumn: "valor",
     select: "id,data,data_valor,descricao,debito,credito,valor",
   },
 });
@@ -44,6 +46,8 @@ function buildQuery(source, query = {}) {
   const dateTo = normalizeDate(query.date_to);
   if (dateFrom) params.push(`${config.dateColumn}=gte.${encodeURIComponent(dateFrom)}`);
   if (dateTo) params.push(`${config.dateColumn}=lte.${encodeURIComponent(dateTo)}`);
+  if (query.direction === "debit") params.push(`${config.amountColumn}=lt.0`);
+  if (query.direction === "credit") params.push(`${config.amountColumn}=gt.0`);
 
   const description = cleanText(query.description).slice(0, 160).replace(/[,%]/g, " ");
   if (description) {

@@ -100,6 +100,37 @@ async function withFinancialDocsService(restQuery, run) {
   }
 }
 
+test('bank account direction filters apply to the database before the 500 row limit', async () => {
+  const calls = [];
+  await withBankAccountsHandler(async (query) => { calls.push(query); return []; }, async (handler) => {
+    for (const [source, direction] of [['cgd-extrato','debit'],['cgd-extrato','credit'],['cartao-credito','debit'],['cartao-credito','credit'],['cgd-extrato','both']]) {
+      const res = responseRecorder();
+      await handler({method:'GET',query:{source,direction}},res);
+      assert.equal(res.statusCode,200);
+    }
+  });
+  assert.match(calls[0], /montante=lt\.0/);
+  assert.match(calls[1], /montante=gt\.0/);
+  assert.match(calls[2], /valor=lt\.0/);
+  assert.match(calls[3], /valor=gt\.0/);
+  assert.doesNotMatch(calls[4], /(?:montante|valor)=(?:lt|gt)\.0/);
+});
+
+test('bank account direction selection is sent and Both resets the request', () => {
+  const state = {bankAccountsSource:'cgd-extrato', bankAccountsDateSort:'desc', bankAccountsFilters:{dateFrom:'',dateTo:'',description:'',direction:'both'}};
+  const els = {bankAccountsDirection:{value:'debit'}};
+  const build = new Function('state','els','clean','URLSearchParams', `${appFunctionSource('currentBankAccountsFilters')}\n${appFunctionSource('buildBankAccountsRowsUrl')}\nreturn buildBankAccountsRowsUrl;`)(state,els,(v) => String(v ?? '').trim(),URLSearchParams);
+  assert.equal(new URL(build(), 'https://example.test').searchParams.get('direction'), 'debit');
+  els.bankAccountsDirection.value = 'both';
+  assert.notEqual(new URL(build(), 'https://example.test').searchParams.get('direction'), 'debit');
+});
+
+test('bank account filters present Both as the default direction', () => {
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const section = html.slice(html.indexOf('class="grid filters bank-accounts-filters"'), html.indexOf('<h2 id="bank-accounts-records-title">'));
+  assert.match(section, /<select id="bank-accounts-direction">\s*<option value="both">Both<\/option>\s*<option value="debit">Debits<\/option>\s*<option value="credit">Credits<\/option>/);
+});
+
 test("Bank Statement rows receive reconciliation metadata in bulk", async () => {
   const calls = [];
   const recordOne = "00000000-0000-0000-0000-000000000101";
