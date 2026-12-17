@@ -2100,6 +2100,7 @@ const els = {
   importDataRows: document.getElementById("import-data-rows"),
   importDataInput: document.getElementById("import-data-input"),
   bankAccountsSource: document.getElementById("bank-accounts-source"),
+  bankAccountsExportReconciliation: document.getElementById("bank-accounts-export-reconciliation"),
   bankAccountsDirection: document.getElementById("bank-accounts-direction"),
   bankAccountsDateFrom: document.getElementById("bank-accounts-date-from"),
   bankAccountsDateTo: document.getElementById("bank-accounts-date-to"),
@@ -2772,6 +2773,7 @@ function bindEvents() {
   els.navBankAccounts?.addEventListener("click", () => setView("bank-accounts"));
   els.navFdmAccounts?.addEventListener("click", () => setView("fdm-accounts"));
   els.bankAccountsSource?.addEventListener("change", onBankAccountsSourceChange);
+  els.bankAccountsExportReconciliation?.addEventListener("click", exportBankAccountsReconciliation);
   els.bankAccountsDirection?.addEventListener("change", onBankAccountsFilterChange);
   els.bankAccountsDateFrom?.addEventListener("change", onBankAccountsFilterChange);
   els.bankAccountsDateTo?.addEventListener("change", onBankAccountsFilterChange);
@@ -21945,9 +21947,9 @@ function setBankAccountsStatus(message = "", tone = "") {
 
 function currentBankAccountsFilters() {
   return {
-    dateFrom: clean(els.bankAccountsDateFrom?.value || state.bankAccountsFilters.dateFrom),
-    dateTo: clean(els.bankAccountsDateTo?.value || state.bankAccountsFilters.dateTo),
-    description: clean(els.bankAccountsDescription?.value || state.bankAccountsFilters.description),
+    dateFrom: clean(els.bankAccountsDateFrom?.value ?? state.bankAccountsFilters.dateFrom),
+    dateTo: clean(els.bankAccountsDateTo?.value ?? state.bankAccountsFilters.dateTo),
+    description: clean(els.bankAccountsDescription?.value ?? state.bankAccountsFilters.description),
     direction: clean(els.bankAccountsDirection?.value || state.bankAccountsFilters.direction || "both"),
   };
 }
@@ -21992,6 +21994,63 @@ async function loadBankAccountsRows({ silent = false } = {}) {
 async function ensureBankAccountsData() {
   if (!state.bankAccountsLoaded && canAppBankAccounts()) {
     await loadBankAccountsRows({ silent: true });
+  }
+}
+
+let bankReconciliationExcelJsPromise;
+function loadBankReconciliationExcelJs() {
+  if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+  if (!bankReconciliationExcelJsPromise) {
+    bankReconciliationExcelJsPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+      script.integrity = 'sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz';
+      script.crossOrigin = 'anonymous';
+      script.onload = () => window.ExcelJS ? resolve(window.ExcelJS) : reject(new Error('Excel library unavailable.'));
+      script.onerror = () => reject(new Error('Could not load the Excel library.'));
+      document.head.appendChild(script);
+    }).catch(error => { bankReconciliationExcelJsPromise = null; throw error; });
+  }
+  return bankReconciliationExcelJsPromise;
+}
+
+function downloadBankReconciliationWorkbook(buffer, filename) {
+  const blob = new Blob([buffer], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url; link.download = filename; document.body.appendChild(link); link.click(); link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function exportBankAccountsReconciliation() {
+  if (!canAppBankAccounts() || !canAppFinancialReconciliation()) { showToast('Bank Accounts and Reconciliation access are required for this export.', 'error'); return; }
+  if (state.bankAccountsExporting) return;
+  const filterUrl = buildBankAccountsRowsUrl();
+  const source = state.bankAccountsSource;
+  state.bankAccountsExporting = true;
+  if (els.bankAccountsExportReconciliation) els.bankAccountsExportReconciliation.disabled = true;
+  setBankAccountsStatus('Preparing reconciliation export...');
+  try {
+    const ExcelJS = await loadBankReconciliationExcelJs();
+    const separator = filterUrl.includes('?') ? '&' : '?';
+    const result = await api(`${filterUrl}${separator}export=reconciliation`);
+    if (state.currentView !== 'bank-accounts' || buildBankAccountsRowsUrl() !== filterUrl || state.bankAccountsSource !== source) throw new Error('Filters changed while preparing the export. Please try again.');
+    if (result?.source !== source || !Array.isArray(result?.rows)) throw new Error('Export data is incomplete.');
+    const config = bankAccountsSourceConfig(source);
+    const workbook = BankReconciliationWorkbook.buildBankReconciliationWorkbook(ExcelJS, config.label, config.columns, result.rows);
+    const buffer = await workbook.xlsx.writeBuffer();
+    if (state.currentView !== 'bank-accounts' || buildBankAccountsRowsUrl() !== filterUrl || state.bankAccountsSource !== source) throw new Error('Filters changed while preparing the export. Please try again.');
+    downloadBankReconciliationWorkbook(buffer, `bank-reconciliation-${source}.xlsx`);
+    let message = result.truncated ? 'Exported 2,000 transactions. More records match; refine the filters to export the rest.' : `Exported ${result.rows.length} transactions.`;
+    if (workbook.hasOverflowDetails) message += ' Long reconciliations are also listed on the Reconciliation details sheet.';
+    setBankAccountsStatus(message);
+    showToast(message, result.truncated ? 'error' : 'success');
+  } catch (error) {
+    setBankAccountsStatus(`Export failed: ${error.message}`, 'error');
+    showToast(`Export failed: ${error.message}`, 'error');
+  } finally {
+    state.bankAccountsExporting = false;
+    if (els.bankAccountsExportReconciliation) els.bankAccountsExportReconciliation.disabled = false;
   }
 }
 
