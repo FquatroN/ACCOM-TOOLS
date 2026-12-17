@@ -1160,6 +1160,9 @@ const state = {
   guestsScreen: "list",
   guestsFilters: { showActive: true, ha: "", search: "", nationality: "", checkInFrom: "", checkInTo: "", checkOutFrom: "", checkOutTo: "" },
   guestsRowsRequestToken: 0,
+  guestsPreviousStays: {},
+  guestsPreviousStaysRequestToken: 0,
+  guestsPreviousStaysTimer: 0,
   guestsRowsReloadTimer: 0,
   guestsDescriptionsFilters: { room: "", description: "" },
   guestsBlacklistFilters: { search: "", whoReported: "", nationality: "" },
@@ -14950,6 +14953,7 @@ function applyGuestsRecordsResultClient(recordsResult = {}, countriesFallback = 
   state.guestsLoaded = true;
   state.guestsSettingsLoaded = true;
   if (!state.guestsEditingId) state.guestsDraft = emptyGuestDraft();
+  scheduleGuestPreviousStaysLookup();
 }
 
 function applyGuestMutationResultClient(result = {}) {
@@ -14964,6 +14968,49 @@ function applyGuestMutationResultClient(result = {}) {
   } else {
     throw new Error("The guest save response was incomplete. Refresh the list.");
   }
+  scheduleGuestPreviousStaysLookup();
+}
+
+function guestPreviousStayMarkup(record) {
+  const history = state.guestsPreviousStays?.[clean(record?.id)];
+  const count = Number(history?.count);
+  const checkout = clean(history?.lastCheckout);
+  if (!Number.isInteger(count) || count < 1 || !checkout) return '';
+  return `<small class="guest-previous-stay">Previous stays: ${escape(count)} · Last check-out: ${escape(formatDateOnly(checkout))}</small>`;
+}
+
+function updateGuestPreviousStaysDisplay() {
+  document.querySelectorAll('[data-guest-previous-stay]').forEach(element => {
+    element.innerHTML = guestPreviousStayMarkup({id:element.dataset.guestPreviousStay});
+  });
+}
+
+async function loadGuestPreviousStays(ids, token) {
+  try {
+    const history = {};
+    for (let offset = 0; offset < ids.length; offset += 200) {
+      const result = await api('/api/guests-previous-stays', {method:'POST',body:{ids:ids.slice(offset,offset+200)}});
+      if (token !== state.guestsPreviousStaysRequestToken) return;
+      if (!Array.isArray(result?.history)) throw new Error('Invalid history response.');
+      result.history.forEach(row => { history[row.guestId] = {count:row.count,lastCheckout:row.lastCheckout}; });
+    }
+    if (token !== state.guestsPreviousStaysRequestToken) return;
+    state.guestsPreviousStays = history;
+    updateGuestPreviousStaysDisplay();
+  } catch (error) {
+    if (token === state.guestsPreviousStaysRequestToken) setGuestsStatus(`Previous stay information could not be loaded: ${error.message}`);
+  }
+}
+
+function scheduleGuestPreviousStaysLookup() {
+  const token = ++state.guestsPreviousStaysRequestToken;
+  state.guestsPreviousStays = {};
+  window.clearTimeout(state.guestsPreviousStaysTimer);
+  state.guestsPreviousStaysTimer = window.setTimeout(() => {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const ids = [...new Set(getFilteredGuestsRows().map(row => clean(row.id)).filter(id => uuid.test(id)))];
+    loadGuestPreviousStays(ids, token);
+  }, 0);
 }
 
 async function loadGuestsSettings({ silent = false } = {}) {
@@ -16083,7 +16130,7 @@ function buildGuestsReadOnlyRow(record, previousRecord = null) {
   ].filter(Boolean).join("");
   const tr = document.createElement("tr");
   tr.dataset.guestRowId = record.id;
-  const nameCell = `<div class="guest-name-stack"><div class="guest-name-label">${escape(record.name)}</div>${guestAlertsMarkup(meta)}</div>`;
+  const nameCell = `<div class="guest-name-stack"><div class="guest-name-label">${escape(record.name)}</div><span data-guest-previous-stay="${escape(record.id)}">${guestPreviousStayMarkup(record)}</span>${guestAlertsMarkup(meta)}</div>`;
   tr.innerHTML = `<td>${guestQuickFieldMarkup(record, "ha")}</td>
     <td>${nameCell}</td>
     <td>${escape(record.nationality || record.nationalityCode || "-")}</td>
@@ -16106,7 +16153,7 @@ function buildGuestsEditableRow(record, previousRecord = null) {
   const tr = document.createElement("tr");
   tr.className = "inline-editor";
   tr.dataset.guestRowId = record.id;
-  const nameCell = `<div class="guest-name-stack"><input data-field="name" data-scope="edit" data-id="${escape(record.id)}" value="${escape(draft.name)}" />${guestAlertsMarkup(meta)}</div>`;
+  const nameCell = `<div class="guest-name-stack"><input data-field="name" data-scope="edit" data-id="${escape(record.id)}" value="${escape(draft.name)}" /><span data-guest-previous-stay="${escape(record.id)}">${guestPreviousStayMarkup(record)}</span>${guestAlertsMarkup(meta)}</div>`;
   tr.innerHTML = `<td><select data-field="ha" data-scope="edit" data-id="${escape(record.id)}"><option value=""></option><option value="H" ${draft.ha === "H" ? "selected" : ""}>H</option><option value="A" ${draft.ha === "A" ? "selected" : ""}>A</option></select></td>
     <td>${nameCell}</td>
     <td><input data-field="nationality" data-scope="edit" data-id="${escape(record.id)}" list="guests-country-list" value="${escape(draft.nationality)}" /></td>
@@ -16158,7 +16205,7 @@ function buildGuestsReadOnlyCard(record) {
   card.dataset.guestRowId = record.id;
   card.innerHTML = `<div class="communication-mobile-header">
       <div>
-        <div class="guest-name-stack"><div class="service-mobile-request">${escape(record.name)}</div>${guestAlertsMarkup(meta)}</div>
+        <div class="guest-name-stack"><div class="service-mobile-request">${escape(record.name)}</div><span data-guest-previous-stay="${escape(record.id)}">${guestPreviousStayMarkup(record)}</span>${guestAlertsMarkup(meta)}</div>
         <div class="communication-mobile-meta">${escape(record.checkIn || "-")} · ${escape(record.ha)}</div>
       </div>
       <div class="group-mobile-total"><strong>${escape(meta.age || "-")}</strong><small>Age</small></div>
@@ -16187,7 +16234,7 @@ function buildGuestsEditableCard(record) {
   card.dataset.guestRowId = record.id;
   card.innerHTML = `<div class="communication-mobile-grid">
       <label class="communication-mobile-field"><small>HA</small><select data-field="ha" data-scope="edit" data-id="${escape(record.id)}"><option value=""></option><option value="H" ${draft.ha === "H" ? "selected" : ""}>H</option><option value="A" ${draft.ha === "A" ? "selected" : ""}>A</option></select></label>
-      <label class="communication-mobile-field communication-mobile-field-full"><small>Name</small><div class="guest-name-stack"><input data-field="name" data-scope="edit" data-id="${escape(record.id)}" value="${escape(draft.name)}" />${guestAlertsMarkup(meta)}</div></label>
+      <label class="communication-mobile-field communication-mobile-field-full"><small>Name</small><div class="guest-name-stack"><input data-field="name" data-scope="edit" data-id="${escape(record.id)}" value="${escape(draft.name)}" /><span data-guest-previous-stay="${escape(record.id)}">${guestPreviousStayMarkup(record)}</span>${guestAlertsMarkup(meta)}</div></label>
       <label class="communication-mobile-field"><small>Nationality</small><input data-field="nationality" data-scope="edit" data-id="${escape(record.id)}" list="guests-country-list" value="${escape(draft.nationality)}" /></label>
       <label class="communication-mobile-field"><small>Birth Date</small><input data-field="birthDate" data-scope="edit" data-id="${escape(record.id)}" type="text" value="${escape(draft.birthDate)}" /></label>
       <label class="communication-mobile-field"><small>Doc. Number</small><input data-field="docNumber" data-scope="edit" data-id="${escape(record.id)}" value="${escape(draft.docNumber)}" /></label>

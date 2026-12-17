@@ -3756,6 +3756,15 @@ select:disabled {
   display: block;
 }
 
+.guest-previous-stay {
+  display: block;
+  color: #1766a5;
+  font-size: .68rem;
+  line-height: 1.25;
+}
+
+[data-guest-previous-stay]:empty { display: none; }
+
 .guest-alerts {
   display: grid;
   gap: 0.12rem;

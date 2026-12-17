@@ -65,7 +65,7 @@ test('browser applies targeted updates and honors current filters', () => {
   const source = fs.readFileSync('app-main.js','utf8');
   const match = source.match(/function applyGuestMutationResultClient\([^)]*\) \{[\s\S]*?\n\}/);
   assert.ok(match, 'targeted response handler exists');
-  const ctx = {state:{guestsRows:[{id:'one',name:'Ana'},{id:'two',name:'Ben'}]}, normalizeGuestRecordClient:x=>x, sortGuestsRowsClient:x=>x, getFilteredGuestsRows(){return ctx.state.guestsRows.filter(x=>x.name.startsWith('A'));}};
+  const ctx = {state:{guestsRows:[{id:'one',name:'Ana'},{id:'two',name:'Ben'}]}, normalizeGuestRecordClient:x=>x, sortGuestsRowsClient:x=>x, scheduleGuestPreviousStaysLookup(){}, getFilteredGuestsRows(){return ctx.state.guestsRows.filter(x=>x.name.startsWith('A'));}};
   vm.runInNewContext(match[0],ctx);
   ctx.applyGuestMutationResultClient({record:{id:'two',name:'Alice'}});
   assert.deepEqual(Array.from(ctx.state.guestsRows,x=>x.name), ['Ana','Alice']);
