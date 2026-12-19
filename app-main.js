@@ -7921,6 +7921,7 @@ function onRowKeydown(event) {
   }
 
   if (event.key !== "Enter" || event.shiftKey) return;
+  if (target.tagName === "TEXTAREA" && target.dataset.field === "message") return;
   if (target.tagName === "TEXTAREA") event.preventDefault();
   if (scope === "new") {
     event.preventDefault();
