@@ -15282,7 +15282,7 @@ function scheduleGuestsRowsReload({ silent = true } = {}) {
 function onGuestsFilterInput(event) {
   if (event?.target === els.guestsShowActive) state.guestsFilters.showActive = !!els.guestsShowActive?.checked;
   state.guestsFilters.ha = clean(els.guestsFilterHa?.value);
-  state.guestsFilters.search = clean(els.guestsFilterSearch?.value);
+  state.guestsFilters.search = els.guestsFilterSearch?.value ?? "";
   state.guestsFilters.nationality = clean(els.guestsFilterNationality?.value);
   state.guestsFilters.checkInFrom = clean(els.guestsFilterCheckinFrom?.value);
   state.guestsFilters.checkInTo = clean(els.guestsFilterCheckinTo?.value);
