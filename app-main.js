@@ -14314,6 +14314,14 @@ function onCashTableInput(event) {
   const id = clean(target?.dataset?.id);
   if (!field) return;
   const draft = clone(currentCashDraft(scope || "new", id) || emptyCashDraft());
+  if (field === "justification") {
+    draft.justification = target.value;
+    setCurrentCashDraft(draft, scope || "new");
+    document.querySelectorAll('[data-cash-field="justification"]').forEach((input) => {
+      if (input !== target && clean(input.dataset.scope) === scope && clean(input.dataset.id) === id) input.value = target.value;
+    });
+    return;
+  }
   if (field.startsWith("denom:")) {
     draft.denominations[field.split(":")[1]] = Math.max(0, Math.round(Number(normalizeNumber(target.value) || 0)));
   } else if (field === "cardPos" || field === "cashFdm" || field === "cardFdm") {
