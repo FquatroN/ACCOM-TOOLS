@@ -21,7 +21,7 @@
     <script defer src="ine-payroll.js"></script>
     <script defer src="ine-workbook.js?v=20261214-ine-layout"></script>
     <script defer src="bank-reconciliation-workbook.js?v=20261217"></script>
-    <script defer src="app-main.js?v=guests-search-spaces-202612"></script>
+    <script defer src="app-main.js?v=bakery-date-exceptions-202612"></script>
   </head>
   <body style="visibility: hidden">
     <main id="app-shell" class="app-layout">
@@ -1645,6 +1645,7 @@
               <p id="bakery-current-status" class="auth-status"></p>
               <div id="bakery-open-empty" class="review-detail empty">No open bakery order. Start a new order to prepare the next bakery email.</div>
               <div id="bakery-open-content" hidden>
+                <div class="actions"><button type="button" class="ghost" data-bakery-action="add-line">Add line</button></div>
                 <div id="bakery-mobile-cards" class="shopping-mobile-cards"></div>
                 <div class="table-wrap shopping-table-wrap">
                   <table class="shopping-table bakery-table">

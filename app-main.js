@@ -3265,6 +3265,7 @@ function bindEvents() {
   els.bakeryNewOrder?.addEventListener("click", createBakeryOrder);
   els.bakerySaveOrder?.addEventListener("click", saveBakeryOrderDraft);
   els.bakerySubmitOrder?.addEventListener("click", submitBakeryOrder);
+  els.bakeryOpenContent?.addEventListener("click", onBakeryOrderAction);
   els.bakeryOpenRows?.addEventListener("change", onBakeryOrderInput);
   els.bakeryMobileCards?.addEventListener("change", onBakeryOrderInput);
   els.bakeryHistoryRows?.addEventListener("click", onBakeryHistoryAction);
@@ -10270,6 +10271,15 @@ function buildBakeryGeneratedHtmlClient(order, name = state.bakerySubmitName) {
 
 function validateBakeryOrderDays(days = [], capacity = Number(state.bakerySettings?.hostelCapacity || 83)) {
   const max = Math.max(0, Number(capacity || 0));
+  if (!Array.isArray(days) || !days.length) return "Add at least one bakery order line.";
+  const dates = new Set();
+  for (const day of days) {
+    const date = clean(day?.date);
+    const parsed = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+    if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return "Enter a valid date for every bakery order line.";
+    if (dates.has(date)) return "Each bakery order date must be unique.";
+    dates.add(date);
+  }
   for (const day of Array.isArray(days) ? days : []) {
     if (day.availableBeds === "" || day.availableBeds === null || day.availableBeds === undefined) {
       return `Available Beds (Hostel) is required for ${bakeryDateLabel(day.date)}.`;
@@ -12619,15 +12629,15 @@ function renderBakeryCurrentRows(order) {
   if (headerRow) {
     headerRow.innerHTML = `<th>Date</th><th class="center-cell">Available Beds (Hostel)</th><th class="center-cell">Check-ins (Cruz)</th>${breadTypes
       .map((breadType) => `<th class="center-cell">${escape(breadType)}</th>`)
-      .join("")}<th class="center-cell">Pastéis de Nata</th>`;
+      .join("")}<th class="center-cell">Pastéis de Nata</th><th>Action</th>`;
   }
   if (els.bakeryOpenRows) {
     els.bakeryOpenRows.innerHTML = rows.map((day, index) => `<tr>
-      <td>${escape(bakeryDateLabel(day.date))}<br><small class="bakery-date-meta">Hostel guests: ${escape(day.hostelGuests === "" ? "-" : String(day.hostelGuests))}</small></td>
+      <td><input aria-label="Order date" data-bakery-index="${index}" data-bakery-field="date" type="date" value="${escape(day.date)}" required /><br><small class="bakery-date-meta">Hostel guests: ${escape(day.hostelGuests === "" ? "-" : String(day.hostelGuests))}</small></td>
       <td class="center-cell"><div class="bakery-available-cell"><input data-bakery-index="${index}" data-bakery-field="availableBeds" type="number" min="0" max="${escape(String(state.bakerySettings?.hostelCapacity || 83))}" step="1" value="${escape(day.availableBeds === "" ? "" : String(day.availableBeds))}" required /></div></td>
       <td class="center-cell"><input data-bakery-index="${index}" data-bakery-field="cruzCheckins" type="number" min="0" max="${escape(String(state.bakerySettings?.hostelCapacity || 83))}" step="1" value="${escape(day.cruzCheckins === "" ? "" : String(day.cruzCheckins))}" required /></td>
       ${breadTypes.map((breadType) => `<td class="center-cell">${escape(String(bakeryBreadTypeQuantity(day, breadType) === "" ? "-" : bakeryBreadTypeQuantity(day, breadType)))}</td>`).join("")}
-      <td class="center-cell">${escape(String(day.pasteisDeNata === "" ? "-" : day.pasteisDeNata))}</td>
+      <td class="center-cell">${escape(String(day.pasteisDeNata === "" ? "-" : day.pasteisDeNata))}</td><td><button type="button" class="ghost" data-bakery-action="remove-line" data-bakery-index="${index}">Remove line</button></td>
     </tr>`).join("");
   }
   if (els.bakeryMobileCards) {
@@ -12637,7 +12647,7 @@ function renderBakeryCurrentRows(order) {
       card.className = "shopping-mobile-card";
       card.innerHTML = `<div class="shopping-mobile-row">
         <div class="shopping-mobile-main">
-          <div class="service-mobile-request">${escape(bakeryDateLabel(day.date))}</div>
+          <label>Date <input aria-label="Order date" data-bakery-index="${index}" data-bakery-field="date" type="date" value="${escape(day.date)}" required /></label>
           <div class="service-mobile-type">Hostel guests: ${escape(day.hostelGuests === "" ? "-" : String(day.hostelGuests))}</div>
           <div class="shopping-mobile-supplier">${escape((day.breadBreakdown || []).map((item) => `${item.name}: ${item.quantity === "" ? "-" : item.quantity}`).join(" | "))}</div>
           <div class="shopping-mobile-supplier">Pastéis de nata: ${escape(String(day.pasteisDeNata === "" ? "-" : day.pasteisDeNata))}</div>
@@ -12645,6 +12655,7 @@ function renderBakeryCurrentRows(order) {
         <div class="shopping-mobile-inline-order">
           <input data-bakery-index="${index}" data-bakery-field="availableBeds" type="number" min="0" max="${escape(String(state.bakerySettings?.hostelCapacity || 83))}" step="1" value="${escape(day.availableBeds === "" ? "" : String(day.availableBeds))}" placeholder="Beds" required />
           <input class="shopping-mobile-inline-qty" data-bakery-index="${index}" data-bakery-field="cruzCheckins" type="number" min="0" max="${escape(String(state.bakerySettings?.hostelCapacity || 83))}" step="1" value="${escape(day.cruzCheckins === "" ? "" : String(day.cruzCheckins))}" placeholder="Cruz" required />
+          <button type="button" class="ghost" data-bakery-action="remove-line" data-bakery-index="${index}">Remove line</button>
         </div>
       </div>`;
       els.bakeryMobileCards.appendChild(card);
@@ -13154,8 +13165,26 @@ function onBakeryOrderInput(event) {
   if (!day) return;
   const raw = clean(event.target.value);
   const max = Math.max(0, Number(state.bakerySettings?.hostelCapacity || 83));
+  if (field === "date") day.date = raw;
   if (field === "availableBeds") day.availableBeds = raw ? Math.min(max, Math.max(0, Number.parseInt(raw, 10) || 0)) : "";
   if (field === "cruzCheckins") day.cruzCheckins = raw ? Math.min(max, Math.max(0, Number.parseInt(raw, 10) || 0)) : "";
+  state.bakeryOpenOrder.targetDates = state.bakeryOpenOrder.days.map((item) => item.date);
+  refreshBakeryOpenOrderDerivedState();
+  renderBakery();
+}
+
+function onBakeryOrderAction(event) {
+  const button = event.target.closest("[data-bakery-action]");
+  if (!button || !state.bakeryOpenOrder) return;
+  const days = state.bakeryOpenOrder.days;
+  if (button.dataset.bakeryAction === "add-line") {
+    days.push({ date: "", availableBeds: "", cruzCheckins: "" });
+  } else if (button.dataset.bakeryAction === "remove-line") {
+    const index = Number(button.dataset.bakeryIndex);
+    if (!Number.isInteger(index) || index < 0 || index >= days.length) return;
+    days.splice(index, 1);
+  } else return;
+  state.bakeryOpenOrder.targetDates = days.map((day) => day.date);
   refreshBakeryOpenOrderDerivedState();
   renderBakery();
 }

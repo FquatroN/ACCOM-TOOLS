@@ -251,7 +251,24 @@ module.exports = async function handler(req, res) {
         error.statusCode = 400;
         throw error;
       }
-      const days = sanitizeBakeryDays(body?.days, settings, existing.targetDates);
+      const requestedDays = body?.days;
+      if (!Array.isArray(requestedDays) || requestedDays.length === 0) {
+        const error = new Error("At least one bakery order date is required.");
+        error.statusCode = 400;
+        throw error;
+      }
+      const targetDates = requestedDays.map((day) => cleanText(day?.date));
+      const validDate = (value) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const parsed = new Date(`${value}T00:00:00Z`);
+        return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+      };
+      if (targetDates.some((date) => !validDate(date)) || new Set(targetDates).size !== targetDates.length) {
+        const error = new Error("Bakery order dates must be valid and unique.");
+        error.statusCode = 400;
+        throw error;
+      }
+      const days = sanitizeBakeryDays(requestedDays, settings, targetDates);
       const submittedByName = cleanText(body?.submittedByName || body?.name);
       if (action === "submit" && !submittedByName) {
         const error = new Error("Name is required to submit the bakery order.");
@@ -260,6 +277,7 @@ module.exports = async function handler(req, res) {
       }
       const orderForText = { ...existing, days, submittedByName: submittedByName || existing.submittedByName };
       const patch = {
+        target_dates: targetDates,
         days,
         generated_text: buildBakeryGeneratedText(orderForText, settings, orderForText.submittedByName),
         updated_at: new Date().toISOString(),
