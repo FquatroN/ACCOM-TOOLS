@@ -14399,15 +14399,23 @@ async function saveCashDraft(scope = "new", id = "", { closeRecord = false } = {
   }
   try {
     const isUpdate = scope === "edit" || scope === "open";
-    const result = await api(isUpdate ? `/api/cash-control?id=${encodeURIComponent(id)}` : "/api/cash-control", {
+    const result = await api(isUpdate ? `/api/cash-control?id=${encodeURIComponent(id)}&compact=1` : "/api/cash-control?compact=1", {
       method: isUpdate ? "PUT" : "POST",
       body: draft,
     });
+    if (!Array.isArray(result?.rows) && !clean(result?.record?.id)) throw new Error("The save response was incomplete. Refresh before retrying.");
     if (result?.settings) {
       state.cashSettings = normalizeCashSettingsClient(result.settings);
       state.cashSettingsLoaded = true;
     }
-    state.cashRecords = (Array.isArray(result?.rows) ? result.rows : []).map((row) => normalizeCashRecordClient(row, state.cashSettings));
+    if (Array.isArray(result.rows)) {
+      state.cashRecords = result.rows.map((row) => normalizeCashRecordClient(row, state.cashSettings));
+    } else {
+      const saved = normalizeCashRecordClient(result.record, state.cashSettings);
+      const index = state.cashRecords.findIndex((row) => clean(row.id) === clean(saved.id));
+      if (index >= 0) state.cashRecords[index] = saved;
+      else state.cashRecords.push(saved);
+    }
     state.cashLoaded = true;
     const openRecord = getOpenCashRecordClient(state.cashRecords);
     state.cashOpenDraft = openRecord ? clone(openRecord) : null;

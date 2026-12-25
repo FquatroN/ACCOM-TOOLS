@@ -439,6 +439,7 @@ module.exports = {
   CASH_MIN_ALERT_DENOMINATIONS,
   calculateCashTotal,
   buildComputedCashRows,
+  getPreviousShiftDescriptor,
   getNextExpectedCashRecord,
   isOpenCashStatus,
   normalizeCashStatus,

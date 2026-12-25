@@ -4,6 +4,7 @@ const {
   CASH_DENOMINATIONS,
   CASH_MIN_ALERT_DENOMINATIONS,
   calculateCashTotal,
+  getPreviousShiftDescriptor,
   sanitizeCashControlPayload,
   sanitizeCashControlRecord,
   sanitizeCashControlRecords,
@@ -332,19 +333,44 @@ function buildCashTableBody(record, existing = {}) {
 }
 
 async function createCashTableRows(records) {
-  if (!Array.isArray(records) || records.length === 0) return;
-  await restQuery("cash_control_records", {
+  if (!Array.isArray(records) || records.length === 0) return [];
+  return restQuery("cash_control_records", {
     method: "POST",
     body: records.map((record) => buildCashTableBody(record)),
+    preferRepresentation: true,
   });
 }
 
 async function updateCashTableRow(id, record, existing = {}) {
-  await restQuery(`cash_control_records?id=eq.${encodeURIComponent(id)}`, {
+  return restQuery(`cash_control_records?id=eq.${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: buildCashTableBody(record, existing),
     preferRepresentation: true,
   });
+}
+
+async function loadCashMutationRecords(record, settings, { id = "", includeLatest = false } = {}) {
+  const day = encodeURIComponent(record.day);
+  const shift = encodeURIComponent(record.shiftId);
+  const previous = getPreviousShiftDescriptor(record.day, record.shiftId, settings);
+  const queries = [
+    `cash_control_records?select=*&record_day=eq.${day}&shift_id=eq.${shift}&limit=1`,
+    `cash_control_records?select=*&status=eq.O${id ? `&id=neq.${encodeURIComponent(id)}` : ""}&limit=1`,
+  ];
+  if (previous) queries.push(`cash_control_records?select=*&record_day=eq.${encodeURIComponent(previous.day)}&shift_id=eq.${encodeURIComponent(previous.shiftId)}&limit=1`);
+  if (id) queries.push(`cash_control_records?select=*&id=eq.${encodeURIComponent(id)}&limit=1`);
+  if (includeLatest) queries.push("cash_control_records?select=record_day&order=record_day.desc&limit=1");
+  const results = await Promise.all(queries.map((path) => restQuery(path, { method: "GET" })));
+  if (results.some((rows) => !Array.isArray(rows))) throw new Error("Could not load cash control validation records.");
+  const latestResult = includeLatest ? results.pop() : null;
+  if (includeLatest && latestResult.length) {
+    const latestDay = cleanText(latestResult[0]?.record_day);
+    if (!latestDay) throw new Error("Could not determine the latest cash shift.");
+    const latestRows = await restQuery(`cash_control_records?select=*&record_day=eq.${encodeURIComponent(latestDay)}`, { method: "GET" });
+    if (!Array.isArray(latestRows)) throw new Error("Could not load the latest cash shifts.");
+    results.push(latestRows);
+  }
+  return sanitizeCashControlRecords(results.flat().map((row) => mapCashTableRow(row, settings)), settings);
 }
 
 function mergeCashRecord(records, input, settings, id = "") {
@@ -410,19 +436,23 @@ module.exports = async function handler(req, res) {
 
     if (req.method === "POST") {
       const body = await parseBody(req);
-      const current = await loadRecordsAndSettings();
-      if (current.mode === "legacy") {
-        const { rowId, payload } = await loadCashPayloadRow();
+      const { rowId, payload } = await loadCashPayloadRow();
+      const nextRecord = sanitizeCashControlRecord({ ...body, status: "O" }, payload.settings);
+      let validationRows;
+      try {
+        validationRows = await loadCashMutationRecords(nextRecord, payload.settings, { includeLatest: true });
+      } catch (error) {
+        if (!isMissingCashTableError(error)) throw error;
         const nextRows = mergeCashRecord(payload.records, body, payload.settings);
         const saved = await saveCashPayload(rowId, { settings: payload.settings, records: nextRows });
         res.status(200).json({ rows: saved.records, settings: saved.settings });
         return;
       }
-      const nextRecord = sanitizeCashControlRecord({ ...body, status: "O" }, current.settings);
-      validateCashControlRecord(nextRecord, current.rows, current.settings, { isCreate: true });
+      validateCashControlRecord(nextRecord, validationRows, payload.settings, { isCreate: true });
       await assertCashShiftCanBeCreated(nextRecord);
+      let savedRows;
       try {
-        await createCashTableRows([{
+        savedRows = await createCashTableRows([{
           ...nextRecord,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -433,8 +463,10 @@ module.exports = async function handler(req, res) {
         conflict.statusCode = 409;
         throw conflict;
       }
-      const rows = await loadCashTableRows(current.settings);
-      res.status(200).json({ rows, settings: current.settings });
+      if (!Array.isArray(savedRows) || !savedRows[0]?.id) throw new Error("Cash shift was saved, but its result could not be confirmed. Refresh before retrying.");
+      const record = mapCashTableRow(savedRows[0], payload.settings);
+      if (req.query?.compact === "1") res.status(200).json({ record, settings: payload.settings });
+      else res.status(200).json({ rows: await loadCashTableRows(payload.settings), settings: payload.settings });
       return;
     }
 
@@ -445,9 +477,12 @@ module.exports = async function handler(req, res) {
         return;
       }
       const body = await parseBody(req);
-      const current = await loadRecordsAndSettings();
-      if (current.mode === "legacy") {
-        const { rowId, payload } = await loadCashPayloadRow();
+      const { rowId, payload } = await loadCashPayloadRow();
+      let existingRows;
+      try {
+        existingRows = await restQuery(`cash_control_records?select=*&id=eq.${encodeURIComponent(id)}&limit=1`, { method: "GET" });
+      } catch (error) {
+        if (!isMissingCashTableError(error)) throw error;
         const existing = payload.records.find((row) => cleanId(row.id) === id);
         if (!existing) {
           res.status(404).json({ error: "Record not found." });
@@ -463,21 +498,24 @@ module.exports = async function handler(req, res) {
         res.status(200).json({ rows: saved.records, settings: saved.settings, alertEmailResult });
         return;
       }
-      const existing = current.rows.find((row) => cleanId(row.id) === id);
+      if (!Array.isArray(existingRows)) throw new Error("Could not load the cash shift.");
+      const existing = existingRows[0] ? mapCashTableRow(existingRows[0], payload.settings) : null;
       if (!existing) {
         res.status(404).json({ error: "Record not found." });
         return;
       }
-      const updated = sanitizeCashControlRecord({ ...existing, ...body, id: existing.id, status: body?.status ?? existing.status }, current.settings, existing);
-      validateCashControlRecord(updated, current.rows, current.settings, { excludeId: existing.id, isCreate: false });
-      await updateCashTableRow(existing.id, updated, existing);
-      const rows = await loadCashTableRows(current.settings);
-      const persisted = rows.find((row) => cleanId(row.id) === id) || updated;
+      const updated = sanitizeCashControlRecord({ ...existing, ...body, id: existing.id, status: body?.status ?? existing.status }, payload.settings, existing);
+      const validationRows = await loadCashMutationRecords(updated, payload.settings, { id });
+      validateCashControlRecord(updated, validationRows, payload.settings, { excludeId: existing.id, isCreate: false });
+      const savedRows = await updateCashTableRow(existing.id, updated, existing);
+      if (!Array.isArray(savedRows) || !savedRows[0]?.id) throw new Error("Cash shift update could not be confirmed. Refresh before retrying.");
+      const persisted = mapCashTableRow(savedRows[0], payload.settings);
       let alertEmailResult = null;
       if (normalizeCashStatus(existing.status) !== "C" && normalizeCashStatus(persisted.status) === "C") {
-        alertEmailResult = await maybeSendCashAlertEmails(persisted, current.settings);
+        alertEmailResult = await maybeSendCashAlertEmails(persisted, payload.settings);
       }
-      res.status(200).json({ rows, settings: current.settings, alertEmailResult });
+      if (req.query?.compact === "1") res.status(200).json({ record: persisted, settings: payload.settings, alertEmailResult });
+      else res.status(200).json({ rows: await loadCashTableRows(payload.settings), settings: payload.settings, alertEmailResult });
       return;
     }
 
