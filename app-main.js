@@ -21559,14 +21559,15 @@ function buildImportDataPreviewRowCgdCartaoCredito(cells, fieldMap, sourceRowNum
     const index = fieldMap[key];
     return index === undefined || index === null || index < 0 ? "" : String(cells[index] ?? "").trim();
   };
-  const debito = pick("debito") === "" ? "" : normalizeImportDataMoneyClient(pick("debito"));
-  const credito = pick("credito") === "" ? "" : normalizeImportDataMoneyClient(pick("credito"));
+  const amount = (value) => !clean(value) ? "" : normalizeImportDataNumericText(value) ? normalizeImportDataMoneyClient(value) : value;
+  const debito = amount(pick("debito"));
+  const credito = amount(pick("credito"));
   const debitoValue = Number.isFinite(Number(debito)) ? Number(debito) : 0;
   const creditoValue = Number.isFinite(Number(credito)) ? Number(credito) : 0;
   const row = {
     sourceRowNumber,
     dataRaw: pick("data"),
-    dataValorRaw: pick("dataValor"),
+    dataValorRaw: pick("dataValor") || pick("data"),
     descricao: pick("descricao"),
     debito,
     credito,
@@ -21579,14 +21580,15 @@ function buildImportDataPreviewRowCgdCartaoCredito(cells, fieldMap, sourceRowNum
 function buildImportDataPreviewRowCgdCartaoCreditoFromObject(item = {}, sourceRowNumber) {
   const debitoRaw = item.debito ?? item.débito ?? item.debit;
   const creditoRaw = item.credito ?? item.crédito ?? item.credit;
-  const debito = clean(debitoRaw) === "" || debitoRaw === null ? "" : normalizeImportDataMoneyClient(debitoRaw);
-  const credito = clean(creditoRaw) === "" || creditoRaw === null ? "" : normalizeImportDataMoneyClient(creditoRaw);
+  const amount = (value) => !clean(value) ? "" : normalizeImportDataNumericText(value) ? normalizeImportDataMoneyClient(value) : String(value);
+  const debito = amount(debitoRaw);
+  const credito = amount(creditoRaw);
   const debitoValue = Number.isFinite(Number(debito)) ? Number(debito) : 0;
   const creditoValue = Number.isFinite(Number(credito)) ? Number(credito) : 0;
   const row = {
     sourceRowNumber,
     dataRaw: clean(item.data || item.dataRaw || item.data_raw),
-    dataValorRaw: clean(item.dataValor || item.data_valor || item.dataValorRaw || item.data_valor_raw),
+    dataValorRaw: clean(item.dataValor || item.data_valor || item.dataValorRaw || item.data_valor_raw) || clean(item.data || item.dataRaw || item.data_raw),
     descricao: clean(item.descricao || item.descrição || item.description || item.descritivo),
     debito,
     credito,
@@ -21697,9 +21699,11 @@ async function parseImportDataPdfFile(file) {
     },
   });
   const rows = Array.isArray(result?.rows) ? result.rows : [];
-  return rows
-    .map((row, index) => buildImportDataPreviewRowCgdCartaoCreditoFromObject(row, index + 1))
-    .filter((row) => clean(row.dataRaw) && clean(row.dataValorRaw) && clean(row.descricao) && (clean(row.debito) || clean(row.credito)));
+  const previewRows = rows.map((row, index) => buildImportDataPreviewRowCgdCartaoCreditoFromObject(row, index + 1));
+  if (previewRows.some((row) => clean(row.validation).toLowerCase() !== "ready")) {
+    throw new Error("The PDF contained an incomplete or invalid transaction. Check the statement and try again.");
+  }
+  return previewRows;
 }
 
 async function parseImportDataFile(file) {

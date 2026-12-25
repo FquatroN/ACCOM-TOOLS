@@ -82,9 +82,11 @@ async function parseCgdCartaoCredito(file) {
   }
   const prompt = [
     "Extract transaction rows from this CGD Cartao Credito credit-card statement.",
+    "For company statements include movements from both Movimentos Conta Cartão and Movimentos - CARTAO VISA GOLD EMPRESA, including continuation pages. For other statement layouts, extract their transaction movements as before.",
     "Return only JSON with key rows, where rows is an array.",
     "Each row must have: data, dataValor, descricao, debito, credito.",
-    "Only include rows where data, dataValor, descricao, and at least one of debito or credito are visible.",
+    "Use the transaction date (Data Trans. or Dt. Trans.) as data. For account movements use the separately printed Data Valor as dataValor; do not confuse it with Dt. Ord. Pag. For Visa movements without a printed value date set dataValor to null. Do not silently omit a transaction if its date, description or amounts are unclear; return the row with null for each unreadable field so it can be flagged.",
+    "Include actual fees, taxes, purchases, transfers and refunds as separate transactions. A foreign currency, original amount, exchange-rate or country annotation is not a separate transaction. Join a wrapped transaction description to its transaction, and do not infer missing transactions or amounts.",
     "Do not include opening balance, closing balance, totals, headers, page footers, or summary lines.",
     "Use the exact transaction description text as descricao.",
     "Use ISO date YYYY-MM-DD when possible; otherwise keep the visible date text.",

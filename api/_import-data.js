@@ -405,7 +405,7 @@ function sanitizeCgdExtratoOrdemImportRow(input = {}, meta = {}) {
 
 function sanitizeCgdCartaoCreditoImportRow(input = {}, meta = {}) {
   const dataRaw = cleanText(input.dataRaw || input.data_raw || input.data || input.DATA);
-  const dataValorRaw = cleanText(input.dataValorRaw || input.data_valor_raw || input.dataValor || input.data_valor || input["Data Valor"]);
+  const dataValorRaw = cleanText(input.dataValorRaw || input.data_valor_raw || input.dataValor || input.data_valor || input["Data Valor"]) || dataRaw;
   const descricao = cleanText(input.descricao || input.descrição || input.descritivo || input.description || input.DESCRICAO || input["Descrição"]);
   const debitoInput = input.debito ?? input.débito ?? input.debit ?? input.DEBITO ?? input["Débito"];
   const creditoInput = input.credito ?? input.crédito ?? input.credit ?? input.CREDITO ?? input["Crédito"];
