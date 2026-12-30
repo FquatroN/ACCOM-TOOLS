@@ -26,7 +26,8 @@ test('model request excludes unrelated fields and validates provider output', as
       attachment: 'PRIVATE ATTACHMENT', privateField: 'SECRET' }],
     fetchImpl: async (url, options) => {
       outbound = JSON.parse(options.body);
-      return { ok: true, json: async () => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ decisions: [{ id: 'one', decision: 'match', reason: 'Supplier matches' }] }) }] }] }) };
+      const requestId = JSON.parse(outbound.input)[0].id;
+      return { ok: true, json: async () => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ decisions: [{ id: requestId, decision: 'match', reason: 'Supplier matches' }] }) }] }] }) };
     },
   });
   assert.deepEqual(result, [{ id: 'one', status: 'proposed', reason: 'Supplier matches' }]);
@@ -120,4 +121,94 @@ test('AI rule accepts editable limits but never accepts scheduled execution', ()
   assert.equal(normalized.differenceAllowedCents, 150);
   assert.throws(() => normalizeAiRuleSettings({ ...rule, includeInScheduledBatch: true }));
   assert.throws(() => normalizeAiRuleSettings({ ...rule, maxDifferenceDays: 91 }));
+});
+
+test('incomplete model batches retry in smaller groups and preserve cross-group ambiguity', async () => {
+  const candidates = [
+    { id: 'real-one', documentId: 'doc-shared', bankId: 'b1' },
+    { id: 'real-two', documentId: 'd2', bankId: 'b2' },
+    { id: 'real-three', documentId: 'doc-shared', bankId: 'b3' },
+    { id: 'real-four', documentId: 'd4', bankId: 'b4' },
+  ];
+  const batchSizes = [];
+  const result = await analyze({ candidates, apiKey: 'synthetic-key', fetchImpl: async (_, options) => {
+    const request = JSON.parse(options.body);
+    const rows = JSON.parse(request.input);
+    batchSizes.push(rows.length);
+    const chosen = batchSizes.length === 1 ? rows.slice(0, -1) : rows;
+    return { ok: true, json: async () => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ decisions: chosen.map(row => ({ id: row.id, decision: 'match', reason: 'Potential match' })) }) }] }] }) };
+  } });
+  assert.deepEqual(batchSizes, [4, 2, 2]);
+  assert.deepEqual(result.map(row => row.id), ['real-one', 'real-two', 'real-three', 'real-four']);
+  assert.deepEqual(result.map(row => row.status), ['ambiguous', 'proposed', 'ambiguous', 'proposed']);
+});
+
+test('retries are bounded and incomplete results never become partial proposals', async () => {
+  const candidates = Array.from({ length: 4 }, (_, index) => ({ id: `real-${index}`, documentId: `d${index}`, bankId: `b${index}` }));
+  let calls = 0;
+  await assert.rejects(() => analyze({ candidates, apiKey: 'synthetic-key', fetchImpl: async () => {
+    calls++;
+    return { ok: true, json: async () => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: '{"decisions":[]}' }] }] }) };
+  } }), error => error.aiFailureCode === 'provider_invalid_response' && error.aiResponseIssue === 'decision_count_mismatch');
+  assert.ok(calls <= 3, 'a failed batch must not cause unbounded provider calls');
+});
+
+test('provider receives short opaque pair IDs and never receives real record IDs', async () => {
+  const candidates = [{ id: 'private-pair-id', documentId: 'private-document-id', bankId: 'private-bank-id' }];
+  let requestText;
+  const result = await analyze({ candidates, apiKey: 'synthetic-key', fetchImpl: async (_, options) => {
+    const request = JSON.parse(options.body);
+    requestText = request.input;
+    const rows = JSON.parse(request.input);
+    return { ok: true, json: async () => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ decisions: [{ id: rows[0].id, decision: 'match', reason: 'Plausible' }] }) }] }] }) };
+  } });
+  assert.doesNotMatch(requestText, /private-pair-id|private-document-id|private-bank-id/);
+  assert.equal(result[0].id, 'private-pair-id');
+});
+
+test('multiple output text fragments are combined before validating a complete response', async () => {
+  const candidates = [{ id: 'real-one', documentId: 'd1', bankId: 'b1' }];
+  const result = await analyze({ candidates, apiKey: 'synthetic-key', fetchImpl: async (_, options) => {
+    const alias = JSON.parse(JSON.parse(options.body).input)[0].id;
+    const text = JSON.stringify({ decisions: [{ id: alias, decision: 'match', reason: 'Matching' }] });
+    const midpoint = Math.floor(text.length / 2);
+    return { ok: true, json: async () => ({ status: 'completed', output: [{ type: 'message', content: [
+      { type: 'output_text', text: text.slice(0, midpoint) }, { type: 'output_text', text: text.slice(midpoint) },
+    ] }] }) };
+  } });
+  assert.equal(result[0].id, 'real-one');
+  assert.equal(result[0].status, 'proposed');
+});
+
+test('provider refusals fail closed and are not retried as partial matches', async () => {
+  let calls = 0;
+  const candidates = [{ id: 'one', documentId: 'd1', bankId: 'b1' }, { id: 'two', documentId: 'd2', bankId: 'b2' }];
+  await assert.rejects(() => analyze({ candidates, apiKey: 'synthetic-key', fetchImpl: async () => {
+    calls++;
+    return { ok: true, json: async () => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'private text' }] }] }) };
+  } }), error => error.aiFailureCode === 'provider_invalid_response' && error.aiResponseIssue === 'provider_refusal');
+  assert.equal(calls, 1);
+});
+
+test('duplicate and invented response IDs trigger a bounded retry without logging IDs', async () => {
+  for (const problem of ['duplicate', 'invented']) {
+    const candidates = Array.from({ length: 4 }, (_, index) => ({ id: `secret-pair-${index}`, documentId: `d${index}`, bankId: `b${index}` }));
+    const originalWarn = console.warn;
+    const logs = [];
+    console.warn = (...args) => logs.push(args);
+    let calls = 0;
+    try {
+      const result = await analyze({ candidates, apiKey: 'secret-key', fetchImpl: async (_, options) => {
+        calls++;
+        const rows = JSON.parse(JSON.parse(options.body).input);
+        const decisions = rows.map(row => ({ id: row.id, decision: 'no_match', reason: 'Different' }));
+        if (calls === 1) decisions[1].id = problem === 'duplicate' ? decisions[0].id : 'unknown-secret';
+        return { ok: true, json: async () => ({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ decisions }) }] }] }) };
+      } });
+      assert.equal(calls, 3);
+      assert.equal(result.length, 4);
+      assert.match(JSON.stringify(logs), problem === 'duplicate' ? /duplicate_id/ : /unknown_id/);
+      assert.doesNotMatch(JSON.stringify(logs), /secret-pair|secret-key|unknown-secret/);
+    } finally { console.warn = originalWarn; }
+  }
 });

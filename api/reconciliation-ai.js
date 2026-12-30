@@ -14,10 +14,24 @@ const AI_FAILURE_MESSAGES = Object.freeze({
   provider_invalid_response: "The AI provider returned an invalid response. Try again.",
   invalid_candidate: "The candidate data could not be prepared for AI analysis.",
 });
+const AI_RESPONSE_ISSUES = Object.freeze({
+  decision_count_mismatch: "The AI returned an incomplete list of decisions, even after retrying.",
+  unknown_id: "The AI returned an unrecognized candidate, even after retrying.",
+  duplicate_id: "The AI returned a duplicate candidate, even after retrying.",
+  provider_refusal: "The AI provider declined the analysis request.",
+  response_json: "The AI provider returned an unreadable response.",
+  response_envelope: "The AI provider returned an unexpected response format.",
+  response_content: "The AI provider returned an unexpected response format.",
+  decision_json: "The AI provider returned unreadable decisions.",
+  decision_envelope: "The AI provider returned an unexpected decision format.",
+  decision_shape: "The AI provider returned an unexpected decision format.",
+  decision_value: "The AI provider returned an invalid decision or explanation.",
+});
 
-function logFailure(category, providerStatus) {
+function logFailure(category, providerStatus, issue) {
   const details = { category };
   if (Number.isInteger(providerStatus) && providerStatus >= 100 && providerStatus <= 599) details.providerStatus = providerStatus;
+  if (category === "provider_invalid_response" && typeof issue === "string" && Object.hasOwn(AI_RESPONSE_ISSUES, issue)) details.issue = issue;
   console.error("AI reconciliation diagnostic", details);
 }
 
@@ -108,8 +122,9 @@ module.exports = async function handler(req, res) {
       return sendError(res, safe);
     }
     if (typeof error.aiFailureCode === "string" && Object.hasOwn(AI_FAILURE_MESSAGES, error.aiFailureCode)) {
-      logFailure(error.aiFailureCode, error.providerStatus);
-      const safe = new Error(`${AI_FAILURE_MESSAGES[error.aiFailureCode]} No proposals were created.`);
+      const issue = error.aiFailureCode === "provider_invalid_response" && typeof error.aiResponseIssue === "string" && Object.hasOwn(AI_RESPONSE_ISSUES, error.aiResponseIssue) ? error.aiResponseIssue : "";
+      logFailure(error.aiFailureCode, error.providerStatus, issue);
+      const safe = new Error(`${issue ? AI_RESPONSE_ISSUES[issue] : AI_FAILURE_MESSAGES[error.aiFailureCode]} No proposals were created.`);
       safe.statusCode = 500;
       return sendError(res, safe);
     }
