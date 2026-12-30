@@ -157,6 +157,7 @@ ${appFunctionSource("canApp")}
 ${appFunctionSource("canAppFinancialDocs")}
 ${appFunctionSource("canAppImportData")}
 ${appFunctionSource("canAppBankAccounts")}
+${appFunctionSource("canAppFdmAccounts")}
 ${appFunctionSource("canAppFinancialReconciliation")}
 ${appFunctionSource("canUseGuestsBi")}
 ${appFunctionSource("canUseBookingsBi")}
@@ -333,6 +334,7 @@ function compileReconciliationTabController({ current, els, calls, loadRules = a
     "financialReconciliationState",
     "renderFinancialReconciliation",
     "loadFinancialReconciliationAutomationRules",
+    "loadFinancialReconciliationAiRule",
     "loadFinancialReconciliationHistory",
     "els",
     `${appFunctionSource("normalizeFinancialReconciliationTab")}
@@ -345,6 +347,7 @@ function compileReconciliationTabController({ current, els, calls, loadRules = a
     () => current,
     () => { calls.push(`render:${current.activeTab}`); controller.renderFinancialReconciliationTabs(); },
     loadRules,
+    async () => {},
     loadHistory,
     els,
   );

@@ -21,7 +21,8 @@
     <script defer src="ine-payroll.js"></script>
     <script defer src="ine-workbook.js?v=20261214-ine-layout"></script>
     <script defer src="bank-reconciliation-workbook.js?v=20261217"></script>
-    <script defer src="app-main.js?v=cgd-company-statement-202612"></script>
+    <script defer src="reconciliation-ai-ui.js"></script>
+    <script defer src="app-main.js?v=ai-financial-bank-202612"></script>
   </head>
   <body style="visibility: hidden">
     <main id="app-shell" class="app-layout">
@@ -2620,6 +2621,18 @@
                       <p id="financial-reconciliation-automation-next-execution">Next expected execution: Schedule disabled</p>
                     </div>
                     <div id="financial-reconciliation-automation-rules" class="financial-reconciliation-automation-rule-list"></div>
+                    <form id="financial-reconciliation-ai-settings" class="financial-reconciliation-automation-rule-card">
+                      <h4>AI - Financial Documents with Bank Accounts</h4>
+                      <p class="field-hint">Manual review only. This rule is never included in the scheduled batch.</p>
+                      <div class="financial-reconciliation-automation-rule-controls">
+                        <label><input id="financial-reconciliation-ai-enabled" type="checkbox"> Enabled</label>
+                        <label><input id="financial-reconciliation-ai-manual" type="checkbox"> Manual</label>
+                        <label>Max difference days<input id="financial-reconciliation-ai-days" type="number" min="0" max="90" step="1" value="30" required></label>
+                        <label>Difference allowed (€)<input id="financial-reconciliation-ai-difference" type="number" min="0" step="0.01" value="0.00" required></label>
+                        <button id="financial-reconciliation-ai-save" type="submit" disabled>Save AI rule</button>
+                      </div>
+                      <p id="financial-reconciliation-ai-settings-status" class="auth-status" role="status" aria-live="polite"></p>
+                    </form>
                     <p id="financial-reconciliation-automation-run-hint" class="field-hint">Opens the saved manual-enabled rules in Reconciliation. Unsaved changes are not applied.</p>
                     <p id="financial-reconciliation-automation-status" class="auth-status" aria-live="polite"></p>
                   </section>
@@ -4138,6 +4151,13 @@
               <div id="financial-reconciliation-workbench-automation-proposals" class="financial-reconciliation-workbench-automation-proposals"></div>
               <div id="financial-reconciliation-workbench-automation-results" class="financial-reconciliation-workbench-automation-results" aria-live="polite"></div>
             </div>
+            <section class="financial-reconciliation-automation-rule-card" aria-labelledby="financial-reconciliation-ai-title">
+              <h3 id="financial-reconciliation-ai-title">AI - Financial Documents with Bank Accounts</h3>
+              <p class="field-hint">Analyze and review proposed matches. Nothing is reconciled until you execute a proposal.</p>
+              <button id="financial-reconciliation-ai-analyze" type="button" disabled>Analyze AI rule</button>
+              <p id="financial-reconciliation-ai-status" class="auth-status" role="status" aria-live="polite"></p>
+              <div id="financial-reconciliation-ai-proposals" class="financial-reconciliation-workbench-automation-proposals"></div>
+            </section>
           </section>
           </div>
 

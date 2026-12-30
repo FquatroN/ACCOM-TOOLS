@@ -2704,6 +2704,8 @@ const els = {
   reviewsGoogleMappingsBody: document.getElementById("reviews-google-mappings-body"),
 };
 
+const financialReconciliationAi = { settings: null, proposals: [], busy: false, settingsLoaded: false };
+
 init().catch((e) => {
   console.error(e);
   setDbStatus("Failed to initialize app.");
@@ -2823,6 +2825,9 @@ function bindEvents() {
   els.financialReconciliationWorkbenchAutomationSelectAll?.addEventListener("click", () => setFinancialReconciliationAutomationSelection("all"));
   els.financialReconciliationWorkbenchAutomationClearAll?.addEventListener("click", () => setFinancialReconciliationAutomationSelection("clear"));
   els.financialReconciliationWorkbenchAutomationExecute?.addEventListener("click", executeFinancialReconciliationAutomationSelection);
+  document.getElementById("financial-reconciliation-ai-settings")?.addEventListener("submit", saveFinancialReconciliationAiSettings);
+  document.getElementById("financial-reconciliation-ai-analyze")?.addEventListener("click", analyzeFinancialReconciliationAi);
+  document.getElementById("financial-reconciliation-ai-proposals")?.addEventListener("click", executeFinancialReconciliationAiProposal);
   els.financialReconciliationNew?.addEventListener("click", startNewFinancialReconciliation);
   els.financialReconciliationReopen?.addEventListener("click", reopenFinancialReconciliation);
   els.financialReconciliationDelete?.addEventListener("click", deleteFinancialReconciliation);
@@ -22904,6 +22909,7 @@ function setReconciliationSettingsTab(tab) {
   state.reconciliationAutomationSettings.activeTab = nextTab;
   renderReconciliationAutomationSettings();
   if (nextTab === "automatic" && !state.reconciliationAutomationSettings.loaded) loadReconciliationAutomationSettings();
+  if (nextTab === "automatic") loadFinancialReconciliationAiSettings();
 }
 
 function onReconciliationSettingsTabKeydown(event) {
@@ -23077,6 +23083,7 @@ async function setFinancialReconciliationTab(tab, { focus = false } = {}) {
   if (next === "automatic" && !financialReconciliationState().automation.loaded) {
     await loadFinancialReconciliationAutomationRules();
   }
+  if (next === "automatic") await loadFinancialReconciliationAiRule();
   if (next === "history" && !financialReconciliationState().historySearch.loaded) {
     await loadFinancialReconciliationHistory();
   }
@@ -23252,7 +23259,101 @@ async function ensureFinancialReconciliationData() {
   if (current.activeTab === "automatic" && !current.automation.loaded) {
     await loadFinancialReconciliationAutomationRules();
   }
+  if (current.activeTab === "automatic") await loadFinancialReconciliationAiRule();
   renderFinancialReconciliation();
+}
+
+async function loadFinancialReconciliationAiSettings() {
+  if (!canSettings("financial-reconciliation")) return;
+  const status = document.getElementById("financial-reconciliation-ai-settings-status");
+  const save = document.getElementById("financial-reconciliation-ai-save");
+  try {
+    const config = await api("/api/reconciliation-ai?view=settings");
+    document.getElementById("financial-reconciliation-ai-enabled").checked = config.enabled;
+    document.getElementById("financial-reconciliation-ai-manual").checked = config.allowManualExecution;
+    document.getElementById("financial-reconciliation-ai-days").value = config.maxDifferenceDays;
+    document.getElementById("financial-reconciliation-ai-difference").value = config.differenceAllowed;
+    financialReconciliationAi.settingsLoaded = true;
+    if (save) save.disabled = false;
+    if (status) status.textContent = "AI rule settings loaded.";
+  } catch (error) {
+    financialReconciliationAi.settingsLoaded = false;
+    if (save) save.disabled = true;
+    if (status) status.textContent = `AI rule settings unavailable: ${error.message}`;
+  }
+}
+
+async function saveFinancialReconciliationAiSettings(event) {
+  event.preventDefault();
+  if (!financialReconciliationAi.settingsLoaded || !canSettings("financial-reconciliation")) return;
+  const status = document.getElementById("financial-reconciliation-ai-settings-status");
+  const save = document.getElementById("financial-reconciliation-ai-save");
+  const settings = { enabled: document.getElementById("financial-reconciliation-ai-enabled").checked,
+    allowManualExecution: document.getElementById("financial-reconciliation-ai-manual").checked,
+    maxDifferenceDays: Number(document.getElementById("financial-reconciliation-ai-days").value),
+    differenceAllowed: document.getElementById("financial-reconciliation-ai-difference").value };
+  save.disabled = true;
+  try {
+    financialReconciliationAi.settings = await api("/api/reconciliation-ai", { method: "PUT", body: settings });
+    status.textContent = "AI rule settings saved.";
+  } catch (error) { status.textContent = `Could not save AI rule settings: ${error.message}`; }
+  finally { save.disabled = false; }
+}
+
+async function loadFinancialReconciliationAiRule() {
+  if (!canAppFinancialReconciliation()) return;
+  const button = document.getElementById("financial-reconciliation-ai-analyze");
+  const status = document.getElementById("financial-reconciliation-ai-status");
+  if (!button || !status) return;
+  try {
+    financialReconciliationAi.settings = await api("/api/reconciliation-ai?view=rule");
+    button.disabled = financialReconciliationAi.busy || !financialReconciliationAi.settings.enabled || !financialReconciliationAi.settings.allowManualExecution;
+    status.textContent = button.disabled ? "Enable this rule for manual analysis in settings." : "Ready for manual analysis.";
+  } catch (error) { button.disabled = true; status.textContent = `AI rule unavailable: ${error.message}`; }
+}
+
+async function analyzeFinancialReconciliationAi() {
+  const button = document.getElementById("financial-reconciliation-ai-analyze");
+  const status = document.getElementById("financial-reconciliation-ai-status");
+  const container = document.getElementById("financial-reconciliation-ai-proposals");
+  if (!button || !status || !container || financialReconciliationAi.busy || button.disabled) return;
+  financialReconciliationAi.busy = true;
+  button.disabled = true;
+  status.textContent = "Analyzing candidates…";
+  try {
+    financialReconciliationAi.requestId ||= crypto.randomUUID();
+    const result = await api("/api/reconciliation-ai", { method: "POST", body: { action: "analyze", clientRequestId: financialReconciliationAi.requestId } });
+    financialReconciliationAi.requestId = null;
+    financialReconciliationAi.proposals = Array.isArray(result.proposals) ? result.proposals : [];
+    const visible = financialReconciliationAi.proposals.filter(proposal => proposal.status === "proposed" || proposal.status === "ambiguous");
+    container.innerHTML = visible.map(FinancialReconciliationAiUi.renderProposal).join("") || '<p class="empty">No AI matches found.</p>';
+    status.textContent = `${visible.length} proposal${visible.length === 1 ? "" : "s"} available for review.`;
+  } catch (error) {
+    if (error.message === "AI reconciliation state changed or could not be processed. Refresh and try again.") {
+      financialReconciliationAi.requestId = null;
+    }
+    status.textContent = `AI analysis failed: ${error.message}`;
+  }
+  finally { financialReconciliationAi.busy = false; button.disabled = false; }
+}
+
+async function executeFinancialReconciliationAiProposal(event) {
+  const button = event.target.closest("[data-ai-execute]");
+  if (!button || financialReconciliationAi.busy) return;
+  const proposal = financialReconciliationAi.proposals.find(item => item.id === button.dataset.aiExecute);
+  const card = button.closest("article");
+  const comment = card?.querySelector("[data-ai-comment]")?.value || "";
+  const status = document.getElementById("financial-reconciliation-ai-status");
+  financialReconciliationAi.busy = true;
+  button.disabled = true;
+  try {
+    await FinancialReconciliationAiUi.executeProposal(proposal, comment, body => api("/api/reconciliation-ai", { method: "POST", body }));
+    proposal.status = "completed";
+    card.outerHTML = FinancialReconciliationAiUi.renderProposal(proposal);
+    status.textContent = "Reconciliation completed.";
+    financialReconciliationState().loaded = false;
+  } catch (error) { status.textContent = `Could not execute proposal: ${error.message}`; button.disabled = false; }
+  finally { financialReconciliationAi.busy = false; }
 }
 
 function setFinancialReconciliationAutomationStatus(message, tone = "") {

@@ -2411,6 +2411,7 @@ function compileEnsureFinancialReconciliationData({ current, loadWorkspace, load
     "financialReconciliationState",
     "loadFinancialReconciliationWorkspace",
     "loadFinancialReconciliationAutomationRules",
+    "loadFinancialReconciliationAiRule",
     "renderFinancialReconciliation",
     `${appFunctionSource("ensureFinancialReconciliationData")}
      return ensureFinancialReconciliationData;`,
@@ -2418,6 +2419,7 @@ function compileEnsureFinancialReconciliationData({ current, loadWorkspace, load
     () => current,
     loadWorkspace,
     loadRules,
+    async () => {},
     render,
   );
 }
