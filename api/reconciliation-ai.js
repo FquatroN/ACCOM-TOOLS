@@ -2,6 +2,24 @@
 const { cleanText, parseBody, requireFeature, restQuery, sendError } = require("./_supabase");
 const { analyzeCandidateBatch } = require("./_reconciliation-ai");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const AI_FAILURE_MESSAGES = Object.freeze({
+  missing_api_key: "The OpenAI API key is not configured.",
+  provider_authentication: "OpenAI authentication failed. Check the API key and its permissions.",
+  provider_rate_limit: "OpenAI returned a rate limit or usage limit. Try again later or check the account limits.",
+  provider_request: "OpenAI rejected the analysis request. Check the configured model and request settings.",
+  provider_unavailable: "The AI provider is currently unavailable. Try again later.",
+  provider_timeout: "The AI provider request timed out. Try again.",
+  provider_network: "The app could not connect to the AI provider. Try again.",
+  provider_incomplete: "The AI provider returned an incomplete analysis. Try again.",
+  provider_invalid_response: "The AI provider returned an invalid response. Try again.",
+  invalid_candidate: "The candidate data could not be prepared for AI analysis.",
+});
+
+function logFailure(category, providerStatus) {
+  const details = { category };
+  if (Number.isInteger(providerStatus) && providerStatus >= 100 && providerStatus <= 599) details.providerStatus = providerStatus;
+  console.error("AI reconciliation diagnostic", details);
+}
 
 function badRequest() {
   const error = new Error("Invalid AI reconciliation request.");
@@ -82,13 +100,21 @@ module.exports = async function handler(req, res) {
   } catch (error) {
     if (error.supabasePayload) {
       const limitReached = error.supabasePayload.message === "AI candidate limit exceeded; analysis was not performed.";
+      logFailure(limitReached ? "candidate_limit" : "database_error");
       const safe = new Error(limitReached
         ? "AI candidate limit exceeded (1,000 pairs); analysis was not performed."
         : "AI reconciliation state changed or could not be processed. Refresh and try again.");
       safe.statusCode = 409;
       return sendError(res, safe);
     }
+    if (typeof error.aiFailureCode === "string" && Object.hasOwn(AI_FAILURE_MESSAGES, error.aiFailureCode)) {
+      logFailure(error.aiFailureCode, error.providerStatus);
+      const safe = new Error(`${AI_FAILURE_MESSAGES[error.aiFailureCode]} No proposals were created.`);
+      safe.statusCode = 500;
+      return sendError(res, safe);
+    }
     if (!error.statusCode || error.statusCode >= 500) {
+      logFailure("unexpected");
       const safe = new Error("AI reconciliation could not be completed; no unreviewed matches were executed."); safe.statusCode = 500;
       return sendError(res, safe);
     }

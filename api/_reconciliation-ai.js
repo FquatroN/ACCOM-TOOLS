@@ -73,10 +73,15 @@ function validateAiDecisions(candidates, response) {
 }
 
 async function analyzeCandidateBatch({ candidates, apiKey, model = "gpt-5", fetchImpl = fetch }) {
-  if (typeof apiKey !== "string" || !apiKey || typeof fetchImpl !== "function") {
-    throw new Error("AI matching is unavailable or the candidate batch is invalid.");
-  }
-  validateCandidates(candidates);
+  const failure = (code, providerStatus) => {
+    const error = new Error("AI matching failed; no proposals were created.");
+    error.aiFailureCode = code;
+    if (Number.isInteger(providerStatus) && providerStatus >= 100 && providerStatus <= 599) error.providerStatus = providerStatus;
+    return error;
+  };
+  if (typeof apiKey !== "string" || !apiKey.trim()) throw failure("missing_api_key");
+  if (typeof fetchImpl !== "function") throw failure("provider_network");
+  try { validateCandidates(candidates); } catch { throw failure("invalid_candidate"); }
   // Only these fields are authorized for disclosure. Keep each field bounded.
   const fields = ["id", "documentId", "bankId", "documentDate", "bankDate", "documentAmount", "bankAmount",
     "supplier", "documentNumber", "documentDescription", "bankDescription"];
@@ -87,7 +92,7 @@ async function analyzeCandidateBatch({ candidates, apiKey, model = "gpt-5", fetc
       if (value === undefined || value === null) result[field] = null;
       else if (typeof value === "string" && value.length <= 2000) result[field] = value;
       else if (typeof value === "number" && Number.isFinite(value)) result[field] = value;
-      else throw new Error("Invalid AI matching candidate field.");
+      else throw failure("invalid_candidate");
     }
     return result;
   });
@@ -109,15 +114,25 @@ async function analyzeCandidateBatch({ candidates, apiKey, model = "gpt-5", fetc
       method: "POST", headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify(body), signal: AbortSignal.timeout(30000),
     });
-    if (!response.ok) throw new Error();
-    const payload = await response.json();
-    if (payload.status !== "completed" || !Array.isArray(payload.output)) throw new Error();
+  } catch (error) {
+    throw failure(error?.name === "TimeoutError" || error?.name === "AbortError" ? "provider_timeout" : "provider_network");
+  }
+  if (!response || !response.ok) {
+    const status = response?.status;
+    const code = status === 401 || status === 403 ? "provider_authentication"
+      : status === 429 ? "provider_rate_limit"
+        : status >= 400 && status < 500 ? "provider_request" : "provider_unavailable";
+    throw failure(code, status);
+  }
+  let payload;
+  try { payload = await response.json(); } catch { throw failure("provider_invalid_response"); }
+  if (payload?.status !== "completed") throw failure("provider_incomplete");
+  try {
+    if (!Array.isArray(payload.output)) throw new Error();
     const content = payload.output.flatMap(item => item.type === "message" && Array.isArray(item.content) ? item.content : []);
     if (content.length !== 1 || content[0].type !== "output_text" || typeof content[0].text !== "string") throw new Error();
     return validateAiDecisions(candidates, JSON.parse(content[0].text));
-  } catch (_) {
-    throw new Error("AI matching failed; no proposals were created.");
-  }
+  } catch { throw failure("provider_invalid_response"); }
 }
 
 module.exports = { validateAiDecisions, analyzeCandidateBatch, normalizeAiRuleSettings };

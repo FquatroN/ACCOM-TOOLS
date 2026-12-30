@@ -4,6 +4,7 @@ const path = require('node:path');
 const handlerPath = path.resolve(__dirname, '../api/reconciliation-ai.js');
 const supabasePath = require.resolve('../api/_supabase');
 const aiPath = require.resolve('../api/_reconciliation-ai');
+const realAnalyze = require('../api/_reconciliation-ai').analyzeCandidateBatch;
 
 async function exercise({ request, rpc, authorize, analyze }) {
   const previous = [handlerPath, supabasePath, aiPath].map(key => require.cache[key]);
@@ -118,4 +119,76 @@ test('retrying a ready run returns its saved proposals without resending records
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.proposals[0].id, 'existing');
   assert.equal(contacted, false);
+});
+
+test('AI provider failures return useful categories and log no private details', async () => {
+  const runId = '00000000-0000-0000-0000-000000000001';
+  const pairId = '00000000-0000-0000-0000-000000000002';
+  const originalError = console.error;
+  const logs = [];
+  console.error = (...args) => logs.push(args);
+  try {
+    const cases = [
+      { code: 'missing_api_key', message: /not configured/i },
+      { code: 'provider_authentication', message: /authentication/i, status: 401 },
+      { code: 'provider_rate_limit', message: /rate limit/i, status: 429 },
+      { code: 'provider_request', message: /request/i, status: 400 },
+      { code: 'provider_unavailable', message: /unavailable/i, status: 503 },
+      { code: 'provider_timeout', message: /timed out/i },
+      { code: 'provider_network', message: /connect/i },
+      { code: 'provider_incomplete', message: /incomplete/i },
+      { code: 'provider_invalid_response', message: /invalid response/i },
+      { code: 'invalid_candidate', message: /candidate/i },
+    ];
+    for (const entry of cases) {
+      const response = await exercise({ request: { method: 'POST', body: { action: 'analyze', clientRequestId: runId } },
+        rpc: async () => ({ runId, status: 'analyzing', candidates: [{ id: pairId, document_id: runId, bank_id: pairId }] }),
+        analyze: async () => { const error = new Error('PRIVATE TRANSACTION secret-key'); error.aiFailureCode = entry.code; error.providerStatus = entry.status; throw error; },
+      });
+      assert.equal(response.statusCode, 500);
+      assert.match(response.body.error, entry.message);
+      assert.doesNotMatch(response.body.error, /PRIVATE TRANSACTION|secret-key/);
+    }
+    const rendered = JSON.stringify(logs);
+    assert.match(rendered, /provider_timeout/);
+    assert.match(rendered, /provider_rate_limit/);
+    assert.doesNotMatch(rendered, /PRIVATE TRANSACTION|secret-key|user@example|00000000/);
+  } finally { console.error = originalError; }
+});
+
+test('unrecognized diagnostics are reduced to a generic category', async () => {
+  const originalError = console.error;
+  const logs = [];
+  console.error = (...args) => logs.push(args);
+  try {
+    const response = await exercise({ request: { method: 'POST', body: { action: 'analyze', clientRequestId: '00000000-0000-0000-0000-000000000001' } },
+      rpc: async () => { const error = new Error('secret private data'); error.aiFailureCode = 'ATTACKER secret private data'; throw error; },
+    });
+    assert.equal(response.statusCode, 500);
+    assert.doesNotMatch(JSON.stringify({ response: response.body, logs }), /secret private data|ATTACKER/);
+  } finally { console.error = originalError; }
+});
+
+test('a provider authentication error flows from the real adapter to a safe app response', async () => {
+  const originalError = console.error, originalFetch = global.fetch, originalKey = process.env.OPENAI_API_KEY;
+  const logs = [];
+  console.error = (...args) => logs.push(args);
+  global.fetch = async () => ({ ok: false, status: 401 });
+  process.env.OPENAI_API_KEY = 'synthetic-secret';
+  try {
+    const runId = '00000000-0000-0000-0000-000000000001';
+    const response = await exercise({ request: { method: 'POST', body: { action: 'analyze', clientRequestId: runId } },
+      rpc: async () => ({ runId, status: 'analyzing', candidates: [{ id: 'one', document_id: 'doc', bank_id: 'bank', supplier: 'private-supplier' }] }),
+      analyze: realAnalyze,
+    });
+    assert.equal(response.statusCode, 500);
+    assert.match(response.body.error, /authentication/i);
+    assert.match(JSON.stringify(logs), /provider_authentication/);
+    assert.doesNotMatch(JSON.stringify({ logs, response: response.body }), /synthetic-secret|private-supplier/);
+  } finally {
+    console.error = originalError;
+    global.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = originalKey;
+  }
 });

@@ -42,6 +42,28 @@ test('provider failures and incomplete responses cannot produce proposals', asyn
   await assert.rejects(() => analyze({ candidates, apiKey: 'test', fetchImpl: async () => ({ ok: true, json: async () => ({ status: 'incomplete', output: [] }) }) }));
 });
 
+test('AI analysis classifies configuration, provider, timeout and invalid responses without exposing details', async () => {
+  const candidates = [{ id: 'one', documentId: 'd1', bankId: 'b1' }];
+  const cases = [
+    { key: '', fetchImpl: async () => { throw new Error('should not call'); }, code: 'missing_api_key' },
+    { key: 'secret-key', fetchImpl: async () => ({ ok: false, status: 401 }), code: 'provider_authentication' },
+    { key: 'secret-key', fetchImpl: async () => ({ ok: false, status: 429 }), code: 'provider_rate_limit' },
+    { key: 'secret-key', fetchImpl: async () => ({ ok: false, status: 400 }), code: 'provider_request' },
+    { key: 'secret-key', fetchImpl: async () => ({ ok: false, status: 503 }), code: 'provider_unavailable' },
+    { key: 'secret-key', fetchImpl: async () => { const error = new Error('private data'); error.name = 'TimeoutError'; throw error; }, code: 'provider_timeout' },
+    { key: 'secret-key', fetchImpl: async () => { throw new Error('private data'); }, code: 'provider_network' },
+    { key: 'secret-key', fetchImpl: async () => ({ ok: true, json: async () => ({ status: 'incomplete', output: [] }) }), code: 'provider_incomplete' },
+    { key: 'secret-key', fetchImpl: async () => ({ ok: true, json: async () => ({ status: 'completed', output: [] }) }), code: 'provider_invalid_response' },
+  ];
+  for (const entry of cases) {
+    await assert.rejects(() => analyze({ candidates, apiKey: entry.key, fetchImpl: entry.fetchImpl }), error => {
+      assert.equal(error.aiFailureCode, entry.code);
+      assert.doesNotMatch(error.message, /secret-key|private data/);
+      return true;
+    });
+  }
+});
+
 test('AI matches competing for the same document or bank remain ambiguous', () => {
   assert.equal(typeof validator, 'function', 'AI decision validator must exist');
   const pairs = [
