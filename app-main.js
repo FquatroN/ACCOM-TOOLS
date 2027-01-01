@@ -28303,8 +28303,11 @@ function renderGuestsBi() {
     const filterState = guestsBiFilterState(tabKey);
     const filterEls = guestsBiFilterElements(tabKey);
     if (filterEls.year) {
-      filterEls.year.innerHTML = years.map((year) => `<option value="${escape(year)}">${escape(year)}</option>`).join("");
       const selectedYear = clean(filterState.year || state.guestsBiYear || (tabKey === "tmt" ? defaultGuestsBiPreviousYear() : ""));
+      const availableYears = selectedYear && !years.some((year) => String(year) === selectedYear)
+        ? [...years, selectedYear]
+        : years;
+      filterEls.year.innerHTML = availableYears.map((year) => `<option value="${escape(year)}">${escape(year)}</option>`).join("");
       if (selectedYear) filterEls.year.value = selectedYear;
     }
     if (tabKey === "tmt" && filterEls.month) {
