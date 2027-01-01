@@ -150,25 +150,14 @@ function monthsTouchedByStay(checkInRaw, checkOutRaw) {
 }
 
 async function fetchAllGuestsBiSourceRows(selectedHa = "") {
-  const rows = [];
-  const pageSize = 1000;
-  let offset = 0;
-  while (true) {
-    const query = [
-      "guest_records?select=check_in,check_out,birth_date,ha,nationality,nationality_code,issuer_country,issuer_country_code",
-      "check_in=not.is.null",
-      "order=check_in.desc",
-      `limit=${pageSize}`,
-      `offset=${offset}`,
-      selectedHa ? `ha=eq.${encodeURIComponent(selectedHa)}` : "",
-    ].filter(Boolean).join("&");
-    const batch = await restQuery(query, { method: "GET" });
-    const list = Array.isArray(batch) ? batch : [];
-    rows.push(...list);
-    if (list.length < pageSize) break;
-    offset += pageSize;
+  const result = await restQuery("rpc/guests_bi_summary_data", {
+    method: "POST",
+    body: { p_ha: selectedHa || null },
+  });
+  if (!result || !Array.isArray(result.rows) || !Array.isArray(result.months)) {
+    throw new Error("Guests BI summary returned an invalid response.");
   }
-  return rows;
+  return result;
 }
 
 async function getCachedGuestsBiSourceRows(selectedHa = "") {
@@ -258,8 +247,9 @@ function buildGuestsBiPivotRowsFromSource(sourceRows) {
     if (!/^\d{4}$/.test(year)) return;
     const label = normalizeCountryLabel(row?.nationality, row?.nationality_code);
     const key = `${label}||${year}`;
-    countryYearMap.set(key, Number(countryYearMap.get(key) || 0) + 1);
-    totalByCountry.set(label, Number(totalByCountry.get(label) || 0) + 1);
+    const count = Number(row?.guest_count ?? 1);
+    countryYearMap.set(key, Number(countryYearMap.get(key) || 0) + count);
+    totalByCountry.set(label, Number(totalByCountry.get(label) || 0) + count);
   });
   const pivotRows = [...totalByCountry.entries()]
     .map(([countryLabel, total]) => ({
@@ -452,22 +442,30 @@ function buildGuestsBiFallbackPayload(sourceRows, selectedYear, selectedMonthFil
     const chartYear = checkIn.slice(0, 4);
     const chartMonth = checkIn.slice(5, 7);
     const label = normalizeCountryLabel(row?.nationality, row?.nationality_code);
+    const count = Number(row?.guest_count ?? 1);
 
     if (/^\d{4}$/.test(chartYear)) {
-      globalTotals.set(label, Number(globalTotals.get(label) || 0) + 1);
+      globalTotals.set(label, Number(globalTotals.get(label) || 0) + count);
       const pieKey = `${chartYear}||${label}`;
-      pieYearCountry.set(pieKey, Number(pieYearCountry.get(pieKey) || 0) + 1);
+      pieYearCountry.set(pieKey, Number(pieYearCountry.get(pieKey) || 0) + count);
       const lineKey = `${chartYear}||${label}`;
-      lineYearCountry.set(lineKey, Number(lineYearCountry.get(lineKey) || 0) + 1);
+      lineYearCountry.set(lineKey, Number(lineYearCountry.get(lineKey) || 0) + count);
     }
     if (/^\d{2}$/.test(chartMonth) && (!resolvedMonthFilterYear || chartYear === resolvedMonthFilterYear)) {
       const monthKey = `${chartMonth}||${label}`;
-      monthCountry.set(monthKey, Number(monthCountry.get(monthKey) || 0) + 1);
+      monthCountry.set(monthKey, Number(monthCountry.get(monthKey) || 0) + count);
     }
 
-    if (chartYear !== String(selectedYear) || !checkOut) return;
+    if (chartYear !== String(selectedYear)) return;
     const bucket = monthMap.get(checkIn.slice(0, 7));
     if (!bucket) return;
+    if (row?.guest_count !== undefined) {
+      bucket.totalNights += Number(row.total_nights || 0);
+      bucket.exempt7Days += Number(row.exempt_7_days || 0);
+      bucket.exempt13Year += Number(row.exempt_13_year || 0);
+      return;
+    }
+    if (!checkOut) return;
     const nights = diffDays(checkIn, checkOut);
     bucket.totalNights += nights;
     bucket.exempt7Days += Math.max(nights - 7, 0);
@@ -574,7 +572,8 @@ module.exports = async function handler(req, res) {
     }
 
     const selectedHa = parseHaValue(req.query?.ha);
-    const fallbackSourceRows = await getCachedGuestsBiSourceRows(selectedHa);
+    const summaryData = await getCachedGuestsBiSourceRows(selectedHa);
+    const fallbackSourceRows = summaryData.rows;
     const requestedYear = parseYearValue(req.query?.year);
     const requestedMonthFilterYear = parseYearValue(req.query?.month_year);
     const selectedYear = requestedYear || new Date().getUTCFullYear();
@@ -582,34 +581,7 @@ module.exports = async function handler(req, res) {
     const selectedBookingStatuses = parseBookingStatuses(req.query?.booking_statuses);
     const selectedTmtYearMonth = `${selectedYear}-${selectedMonth}`;
     const selectedYearMonth = parseYearMonthValue(req.query?.year_month) || defaultPreviousMonthKey();
-    let pivotPayload = { years: [], rows: [] };
-    try {
-      const pivotRows = await restQuery("rpc/guests_bi_nationality_pivot", {
-        method: "POST",
-        body: selectedHa ? { p_ha: selectedHa } : {},
-      });
-      const mappedPivotRows = Array.isArray(pivotRows) ? pivotRows : [];
-      const pivotYears = [...new Set(mappedPivotRows.map((row) => clean(row?.chart_year)).filter((year) => /^\d{4}$/.test(year)))].sort((a, b) => b.localeCompare(a));
-      const byCountry = new Map();
-      mappedPivotRows.forEach((row) => {
-        const label = normalizeCountryLabel(row?.country_label);
-        if (!byCountry.has(label)) {
-          byCountry.set(label, {
-            countryLabel: label,
-            total: Number(row?.row_total || 0),
-            values: {},
-          });
-        }
-        byCountry.get(label).values[clean(row?.chart_year)] = Number(row?.guest_count || 0);
-        if (!byCountry.get(label).total) byCountry.get(label).total = Number(row?.row_total || 0);
-      });
-      pivotPayload = {
-        years: pivotYears,
-        rows: [...byCountry.values()].sort((a, b) => Number(b.total || 0) - Number(a.total || 0) || a.countryLabel.localeCompare(b.countryLabel)),
-      };
-    } catch {
-      pivotPayload = buildGuestsBiPivotRowsFromSource(fallbackSourceRows);
-    }
+    const pivotPayload = buildGuestsBiPivotRowsFromSource(fallbackSourceRows);
     const payload = buildGuestsBiFallbackPayload(
       fallbackSourceRows,
       selectedYear,
@@ -618,8 +590,8 @@ module.exports = async function handler(req, res) {
     let bookingsTmtPayload;
     try {
       bookingsTmtPayload = await buildFdmBookingsTmt(selectedTmtYearMonth, selectedHa, selectedBookingStatuses);
-    } catch {
-      bookingsTmtPayload = { yearMonth: selectedTmtYearMonth, bookingStatuses: selectedBookingStatuses, rows: [], totalNights: 0 };
+    } catch (error) {
+      throw new Error(`Booking data could not be loaded: ${error.message}`);
     }
     let inePayload;
     try {
@@ -650,12 +622,13 @@ module.exports = async function handler(req, res) {
           nights: Number(row?.nights || 0),
         }));
       inePayload = {
-        ...buildGuestsBiIneFromSource(fallbackSourceRows, selectedYearMonth),
+        yearMonth: selectedYearMonth,
+        months: [...new Set([...summaryData.months, selectedYearMonth, defaultPreviousMonthKey()])].sort((a, b) => b.localeCompare(a)),
         summaryRows,
         detailRows,
       };
-    } catch {
-      inePayload = buildGuestsBiIneFromSource(fallbackSourceRows, selectedYearMonth);
+    } catch (error) {
+      throw new Error(`INE report could not be loaded: ${error.message}`);
     }
     let detailsPayload;
     try {
@@ -711,8 +684,8 @@ module.exports = async function handler(req, res) {
         ageSegments,
         trends,
       };
-    } catch {
-      detailsPayload = buildGuestsBiDetailsFromSource(fallbackSourceRows, selectedYear, selectedHa);
+    } catch (error) {
+      throw new Error(`Guest details could not be loaded: ${error.message}`);
     }
     res.status(200).json({
       ...payload,

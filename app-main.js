@@ -25074,6 +25074,7 @@ async function loadGuestsBiData({ silent = false, tab = state.guestsBiTab } = {}
   const normalizedTab = normalizeGuestsBiTab(tab);
   const request = ++guestsBiRequestSequence;
   state.guestsBiLoading = true;
+  setGuestsBiStatus("Loading Guests BI…");
   try {
     const result = await api(buildGuestsBiUrlClient(normalizedTab));
     if (request !== guestsBiRequestSequence) return;
@@ -25143,7 +25144,7 @@ async function loadGuestsBiData({ silent = false, tab = state.guestsBiTab } = {}
     };
     state.guestsBiLoaded = true;
     renderGuestsBi();
-    if (!silent) setGuestsBiStatus("Guests BI loaded.");
+    setGuestsBiStatus(silent ? "" : "Guests BI loaded.");
   } catch (error) {
     if (request !== guestsBiRequestSequence) return;
     state.guestsBiLastLoaded = null;
@@ -25173,7 +25174,7 @@ async function loadGuestsBiData({ silent = false, tab = state.guestsBiTab } = {}
     state.guestsBiDetailsTrends = [];
     state.guestsBiLoaded = false;
     renderGuestsBi();
-    if (!silent) setGuestsBiStatus(`Failed to load Guests BI: ${error.message}`, "error");
+    setGuestsBiStatus(`Failed to load Guests BI: ${error.message}`, "error");
   } finally {
     if (request === guestsBiRequestSequence) state.guestsBiLoading = false;
   }
